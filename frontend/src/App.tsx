@@ -1,5 +1,17 @@
-import { useState, useEffect, useCallback } from "react"
+import { useCallback, useEffect, useState } from "react"
+import moment from "moment"
+import { BarChart3, CalendarCheck, Database, Moon, Sun, UserPlus } from "lucide-react"
 
+import AddPersonDialog from "@/components/AddPersonDialog"
+import BulkMoveDialog from "@/components/BulkMoveDialog"
+import CalendarPanel from "@/components/CalendarPanel"
+import ChatPanel from "@/components/ChatPanel"
+import EventDialog, { newDraft, type EventDraft } from "@/components/EventDialog"
+import InsightsDialog from "@/components/InsightsDialog"
+import InvitationsButton from "@/components/InvitationsButton"
+import SqlPanel from "@/components/SqlPanel"
+import { Button } from "@/components/ui/button"
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import {
   Select,
   SelectContent,
@@ -7,192 +19,366 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import type { User } from "@/lib/api"
+import { toast } from "@/components/ui/toast"
 import {
+  errorMessage,
   findUsers,
+  getEvent,
+  getPendingInvitations,
   listEvents,
-  backendEventToMeetingEvent,
+  rescheduleEvent,
+  setTraceListener,
+  type Invitation,
+  type RequestTrace,
+  type User,
 } from "@/lib/api"
-
-import ChatPanel from "@/components/ChatPanel"
-import CalendarPanel from "@/components/CalendarPanel"
-import SqlPanel from "@/components/SqlPanel"
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@/components/ui/resizable"
 import type { MeetingEvent } from "@/types/meeting"
 
-const initialSql = `SELECT death 
-FROM chitraguptas_records
-WHERE name='Apte';`
+const USER_KEY = "meetingwise.user"
+const THEME_KEY = "meetingwise.theme"
+const MAX_TRACES = 30
+
+type OpenDialog =
+  | { kind: "event"; target: MeetingEvent | EventDraft }
+  | { kind: "person" | "insights" | "bulk-move" }
+
+function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const media = window.matchMedia(query)
+    const update = () => setMatches(media.matches)
+    media.addEventListener("change", update)
+    return () => media.removeEventListener("change", update)
+  }, [query])
+  return matches
+}
+
+function showError(error: unknown) {
+  toast.add({ type: "error", title: errorMessage(error) })
+}
 
 export default function App() {
-  const [currentUserId, setCurrentUserId] = useState<number | null>(null)
-  const [users, setUsers] = useState<User[]>([])
+  const [users, setUsers] = useState<User[] | null>(null)
+  const [userId, setUserId] = useState<number | null>(
+    () => Number(localStorage.getItem(USER_KEY)) || null,
+  )
+  const [loadError, setLoadError] = useState("")
   const [events, setEvents] = useState<MeetingEvent[]>([])
-  const [loading, setLoading] = useState(false)
-  const [sql, setSql] = useState(initialSql)
+  const [invitations, setInvitations] = useState<Invitation[]>([])
+  const [loading, setLoading] = useState(true)
+  const [version, setVersion] = useState(0)
+  const [date, setDate] = useState(() => new Date())
+  const [dialog, setDialog] = useState<OpenDialog | null>(null)
+  const [traces, setTraces] = useState<RequestTrace[]>([])
+  const [showSql, setShowSql] = useState(false)
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"))
+  const [mobileTab, setMobileTab] = useState<"calendar" | "assistant">("calendar")
+  const wide = useMediaQuery("(min-width: 768px)")
 
-  // Load users for the picker
+  const refresh = useCallback(() => setVersion((current) => current + 1), [])
+
   useEffect(() => {
-    findUsers("", 50).then(setUsers).catch(() => setUsers([]))
+    setTraceListener((trace) =>
+      setTraces((current) => [trace, ...current].slice(0, MAX_TRACES)),
+    )
+    return () => setTraceListener(null)
   }, [])
 
-  // Fetch events for the current user
-  const fetchEvents = useCallback(async () => {
-    if (currentUserId === null) return
-    setLoading(true)
-    try {
-      const backendEvents = await listEvents({
-        userId: currentUserId,
-        limit: 200,
+  const loadUsers = useCallback(() => {
+    findUsers("", 100)
+      .then((found) => {
+        setUsers(found)
+        setLoadError("")
+        // Forget a remembered person who no longer exists.
+        setUserId((current) =>
+          found.some((user) => user.user_id === current) ? current : null,
+        )
       })
-      setEvents(
-        backendEvents.map((e) => backendEventToMeetingEvent(e)),
-      )
-    } catch (err) {
-      console.error("Failed to load events:", err)
-    } finally {
-      setLoading(false)
-    }
-  }, [currentUserId])
+      .catch((error) => setLoadError(errorMessage(error)))
+  }, [])
 
+  useEffect(loadUsers, [loadUsers])
+
+  // Load a window around the visible month. The agenda view looks 30 days ahead.
+  const month = moment(date).format("YYYY-MM")
   useEffect(() => {
-    // This effect synchronizes calendar state with the selected backend user.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchEvents()
-  }, [fetchEvents])
+    if (userId === null || users === null) return
+    let stale = false
+    const from = moment(month, "YYYY-MM").subtract(7, "days").toDate()
+    const to = moment(month, "YYYY-MM").add(1, "month").add(38, "days").toDate()
+    Promise.all([listEvents(userId, from, to), getPendingInvitations(userId)])
+      .then(([nextEvents, nextInvitations]) => {
+        if (stale) return
+        setEvents(nextEvents)
+        setInvitations(nextInvitations)
+        setLoading(false)
+      })
+      .catch((error) => {
+        if (stale) return
+        setLoading(false)
+        showError(error)
+      })
+    return () => {
+      stale = true
+    }
+  }, [userId, users, month, version])
 
-  if (currentUserId === null) {
+  // Pick up changes other people made while this tab was in the background.
+  useEffect(() => {
+    window.addEventListener("focus", refresh)
+    return () => window.removeEventListener("focus", refresh)
+  }, [refresh])
+
+  function selectUser(id: number) {
+    localStorage.setItem(USER_KEY, String(id))
+    setUserId(id)
+    setEvents([])
+    setInvitations([])
+    setTraces([])
+    setLoading(true)
+  }
+
+  function toggleTheme() {
+    const next = !dark
+    document.documentElement.classList.toggle("dark", next)
+    localStorage.setItem(THEME_KEY, next ? "dark" : "light")
+    setDark(next)
+  }
+
+  async function openEventById(eventId: number) {
+    if (userId === null) return
+    try {
+      setDialog({ kind: "event", target: await getEvent(userId, eventId) })
+    } catch (error) {
+      showError(error)
+    }
+  }
+
+  async function moveEvent(event: MeetingEvent, start: Date, end: Date) {
+    if (userId === null) return
+    const place = (from: Date, to: Date) =>
+      setEvents((current) =>
+        current.map((item) => (item.id === event.id ? { ...item, start: from, end: to } : item)),
+      )
+    place(start, end)
+    try {
+      const { participants_reset } = await rescheduleEvent(userId, event.id, start, end)
+      toast.add({
+        type: "success",
+        title: `Moved “${event.title}”`,
+        description: participants_reset > 0 ? "Guests were asked to answer again." : undefined,
+        actionProps: {
+          children: "Undo",
+          onClick: () => {
+            place(event.start, event.end)
+            rescheduleEvent(userId, event.id, event.start, event.end)
+              .catch(showError)
+              .finally(refresh)
+          },
+        },
+      })
+      refresh()
+    } catch (error) {
+      place(event.start, event.end)
+      showError(error)
+    }
+  }
+
+  const closeDialog = () => setDialog(null)
+  const currentUser = users?.find((user) => user.user_id === userId)
+
+  const personDialog = dialog?.kind === "person" && (
+    <AddPersonDialog
+      onClose={closeDialog}
+      onAdded={(user) => {
+        setUsers((current) =>
+          [...(current ?? []), user].sort((a, b) => a.username.localeCompare(b.username)),
+        )
+        if (!currentUser) selectUser(user.user_id)
+        toast.add({ type: "success", title: `${user.username} was added` })
+      }}
+    />
+  )
+
+  if (!users || !currentUser) {
     return (
-      <main className="flex h-dvh flex-col gap-3 overflow-hidden bg-background p-3">
-        <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
-          <header className="flex shrink-0 items-center justify-between border-b px-4 py-3">
-            <h2 className="text-sm font-semibold">Select User</h2>
-          </header>
-          <div className="min-h-0 flex-1 p-6">
-            <p className="text-sm text-muted-foreground">
-              Please select a user to view their calendar.
-            </p>
-            <Select
-              defaultValue={users[0]?.user_id.toString() ?? ""}
-              onValueChange={(value) => {
-                setCurrentUserId(Number(value))
-              }}
-            >
-              <SelectTrigger className="w-64">
-                <SelectValue placeholder="Select a user" />
-              </SelectTrigger>
-              <SelectContent>
-                {users.map((user) => (
-                  <SelectItem key={user.user_id} value={String(user.user_id)}>
-                    {user.username} ({user.email})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+      <main className="flex h-dvh items-center justify-center overflow-y-auto p-4">
+        <div className="w-full max-w-sm space-y-6">
+          <div>
+            <CalendarCheck className="mb-4 size-8 text-primary" />
+            <h1 className="text-2xl font-semibold tracking-tight">MeetingWise</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Whose calendar do you want to open?</p>
           </div>
-        </section>
+          {loadError ? (
+            <div role="alert" className="space-y-3 text-sm">
+              <p className="text-destructive">{loadError}</p>
+              <Button variant="outline" onClick={loadUsers}>Try again</Button>
+            </div>
+          ) : !users ? (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : (
+            <>
+              {users.length > 0 && (
+                <ul className="max-h-80 divide-y overflow-y-auto rounded-xl border bg-card">
+                  {users.map((user) => (
+                    <li key={user.user_id}>
+                      <button
+                        type="button"
+                        className="w-full px-4 py-3 text-left outline-none hover:bg-muted focus-visible:bg-muted"
+                        onClick={() => selectUser(user.user_id)}
+                      >
+                        <span className="block text-sm font-medium">{user.username}</span>
+                        <span className="text-xs text-muted-foreground">{user.email}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Button
+                variant={users.length > 0 ? "outline" : "default"}
+                onClick={() => setDialog({ kind: "person" })}
+              >
+                <UserPlus /> Add a person
+              </Button>
+            </>
+          )}
+        </div>
+        {personDialog}
       </main>
     )
   }
 
+  const id = currentUser.user_id
+  const chat = <ChatPanel key={id} userId={id} onActionCompleted={refresh} />
+  const calendar = (
+    <CalendarPanel
+      userId={id}
+      events={events}
+      loading={loading}
+      date={date}
+      onDateChange={setDate}
+      onOpenEvent={(event) => setDialog({ kind: "event", target: event })}
+      onOpenEventId={openEventById}
+      onCreate={(range) => setDialog({ kind: "event", target: range ?? newDraft() })}
+      onMove={moveEvent}
+      onBulkMove={() => setDialog({ kind: "bulk-move" })}
+    />
+  )
+  const sqlPanel = (
+    <SqlPanel traces={traces} onClear={() => setTraces([])} onClose={() => setShowSql(false)} />
+  )
+
   return (
-    <main className="flex h-dvh flex-col gap-3 overflow-hidden bg-background p-3">
+    <main className="flex h-dvh flex-col gap-2 overflow-hidden p-2 md:gap-3 md:p-3">
+      <header className="flex shrink-0 items-center gap-1 px-1">
+        <CalendarCheck className="size-5 shrink-0 text-primary" />
+        <h1 className="mr-2 ml-1 hidden font-semibold tracking-tight sm:block">MeetingWise</h1>
+        <Select value={String(id)} onValueChange={(value) => value && selectUser(Number(value))}>
+          <SelectTrigger size="sm" aria-label="Whose calendar" className="min-w-0 max-w-52">
+            <SelectValue>{currentUser.username}</SelectValue>
+          </SelectTrigger>
+          <SelectContent className="w-auto" alignItemWithTrigger={false} align="start">
+            {users.map((user) => (
+              <SelectItem key={user.user_id} value={String(user.user_id)}>
+                {user.username}
+                <span className="text-muted-foreground">{user.email}</span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button variant="ghost" size="icon-sm" aria-label="Add a person" title="Add a person" onClick={() => setDialog({ kind: "person" })}>
+          <UserPlus />
+        </Button>
 
-      {/* User selector bar */}
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 bg-muted/50 rounded-xl">
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-medium text-muted-foreground">
-            User:
-          </span>
-          <Select
-            defaultValue={currentUserId.toString()}
-            onValueChange={(value) => {
-              setCurrentUserId(Number(value))
-            }}
+        <div className="ml-auto flex items-center gap-1">
+          <InvitationsButton key={id} userId={id} invitations={invitations} onChanged={refresh} />
+          <Button variant="ghost" size="icon-sm" aria-label="Insights" title="Insights" onClick={() => setDialog({ kind: "insights" })}>
+            <BarChart3 />
+          </Button>
+          <Button
+            variant={showSql ? "secondary" : "ghost"}
+            size="icon-sm"
+            aria-label="SQL activity"
+            title="SQL activity"
+            aria-pressed={showSql}
+            onClick={() => setShowSql((shown) => !shown)}
           >
-            <SelectTrigger className="w-64">
-              <SelectValue placeholder="Select a user" />
-            </SelectTrigger>
-            <SelectContent>
-              {users.map((user) => (
-                <SelectItem key={user.user_id} value={String(user.user_id)}>
-                  {user.username} ({user.email})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {loading ? (
-            <span className="text-xs text-muted-foreground animate-pulse">
-              Loading events…
-            </span>
-          ) : (
-            <span className="text-xs text-muted-foreground">
-              {events.length} events
-            </span>
-          )}
+            <Database />
+          </Button>
+          <Button variant="ghost" size="icon-sm" aria-label={dark ? "Use light theme" : "Use dark theme"} title={dark ? "Light theme" : "Dark theme"} onClick={toggleTheme}>
+            {dark ? <Sun /> : <Moon />}
+          </Button>
         </div>
       </header>
 
-      <ResizablePanelGroup
-        orientation="vertical"
-        className="min-h-0 flex-1 gap-0"
-      >
-        <ResizablePanel defaultSize="76%" minSize="30%">
-          <ResizablePanelGroup
-            orientation="horizontal"
-            className="min-h-0 gap-0"
-          >
-            <ResizablePanel
-              defaultSize="32%"
-              minSize="20%"
-              maxSize="60%"
-              className="min-h-0 min-w-0"
-            >
-              <ChatPanel
-                onSqlChange={setSql}
-                userId={currentUserId}
-                onActionCompleted={fetchEvents}
-              />
-            </ResizablePanel>
+      {wide ? (
+        <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
+          <ResizablePanel id="main" minSize="30%">
+            <ResizablePanelGroup orientation="horizontal" className="min-h-0">
+              <ResizablePanel id="chat" defaultSize="28%" minSize="20%" maxSize="60%" className="min-h-0 min-w-0">
+                {chat}
+              </ResizablePanel>
+              <ResizableHandle className="w-3 shrink-0 bg-transparent after:hidden" />
+              <ResizablePanel id="calendar" minSize="30%" className="min-h-0 min-w-0">
+                {calendar}
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          </ResizablePanel>
+          {showSql && (
+            <>
+              <ResizableHandle className="h-3 shrink-0 bg-transparent after:hidden" />
+              <ResizablePanel id="sql" defaultSize="32%" minSize="12%" maxSize="60%" className="min-h-0">
+                {sqlPanel}
+              </ResizablePanel>
+            </>
+          )}
+        </ResizablePanelGroup>
+      ) : (
+        <>
+          <div className="min-h-0 flex-1">
+            {showSql ? (
+              sqlPanel
+            ) : (
+              <>
+                <div className={mobileTab === "calendar" ? "h-full" : "hidden"}>{calendar}</div>
+                <div className={mobileTab === "assistant" ? "h-full" : "hidden"}>{chat}</div>
+              </>
+            )}
+          </div>
+          <nav className="grid shrink-0 grid-cols-2 gap-2">
+            {(["calendar", "assistant"] as const).map((tab) => (
+              <Button
+                key={tab}
+                variant={!showSql && mobileTab === tab ? "secondary" : "ghost"}
+                aria-pressed={!showSql && mobileTab === tab}
+                onClick={() => {
+                  setMobileTab(tab)
+                  setShowSql(false)
+                }}
+              >
+                {tab === "calendar" ? "Calendar" : "Assistant"}
+              </Button>
+            ))}
+          </nav>
+        </>
+      )}
 
-            <ResizableHandle
-              className="h-full w-3 shrink-0 grow-0 border-0 bg-transparent after:hidden"
-            />
-
-            <ResizablePanel
-              defaultSize="68%"
-              minSize="30%"
-              className="min-h-0 min-w-0"
-            >
-              <CalendarPanel
-                userId={currentUserId}
-                events={events}
-                onEventsChange={setEvents}
-              />
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        </ResizablePanel>
-
-        <ResizableHandle
-          className="relative z-10 h-3 min-h-3 w-full shrink-0 grow-0 border-0 bg-transparent after:hidden"
+      {dialog?.kind === "event" && (
+        <EventDialog
+          key={"id" in dialog.target ? dialog.target.id : "new"}
+          userId={id}
+          target={dialog.target}
+          onClose={closeDialog}
+          onChanged={refresh}
         />
-
-        <ResizablePanel
-          defaultSize="24%"
-          minSize="12%"
-          maxSize="60%"
-          className="min-h-0"
-        >
-          <SqlPanel sql={sql} />
-        </ResizablePanel>
-      </ResizablePanelGroup>
+      )}
+      {dialog?.kind === "bulk-move" && (
+        <BulkMoveDialog userId={id} date={date} onClose={closeDialog} onChanged={refresh} />
+      )}
+      {dialog?.kind === "insights" && (
+        <InsightsDialog userId={id} date={date} onOpenEventId={openEventById} onClose={closeDialog} />
+      )}
+      {personDialog}
     </main>
   )
 }

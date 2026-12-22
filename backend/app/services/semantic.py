@@ -41,9 +41,9 @@ def find_similar_events(
     return fetch_all(CATEGORY, "find_similar_events.sql", user_id, event_id, k)
 
 
-def get_events_missing_embeddings(batch_limit: int = 100) -> list[dict[str, Any]]:
-    """params: $1 batch limit (INTERNAL utility)"""
-    return fetch_all(CATEGORY, "get_events_missing_embeddings.sql", batch_limit)
+def get_events_missing_embeddings(batch_limit: int, model: str) -> list[dict[str, Any]]:
+    """params: $1 batch limit, $2 model name (INTERNAL utility)"""
+    return fetch_all(CATEGORY, "get_events_missing_embeddings.sql", batch_limit, model)
 
 
 def upsert_embedding(

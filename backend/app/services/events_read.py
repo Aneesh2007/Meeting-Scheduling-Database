@@ -52,8 +52,8 @@ def get_upcoming(user_id: int, limit: int = 50) -> list[dict[str, Any]]:
 
 def list_events(
     user_id: int,
-    range_start: datetime | str,
-    range_end: datetime | str,
+    range_start: datetime | str | None = None,
+    range_end: datetime | str | None = None,
     limit: int = 100,
 ) -> list[dict[str, Any]]:
     """params: $1 user_id, $2 range_start, $3 range_end, $4 limit"""

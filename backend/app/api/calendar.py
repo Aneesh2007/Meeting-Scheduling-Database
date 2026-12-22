@@ -23,8 +23,8 @@ def list_calendar_entries(
 
 @router.post("/entries")
 def add_to_my_calendar(
+    payload: AddCalendarEntryRequest,
     user_id: int = Query(..., gt=0),
-    payload: AddCalendarEntryRequest = None,
 ):
     result = user_calendar.add_to_my_calendar(
         user_id=user_id,

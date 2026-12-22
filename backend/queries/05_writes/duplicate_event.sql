@@ -6,4 +6,4 @@ SELECT $1, e.title, e.description, $3::timestamptz, $3::timestamptz + (e.end_tim
 FROM Events e
 WHERE e.event_id = $2
   AND e.user_id  = $1
-RETURNING event_id, title, start_time, end_time;
+RETURNING event_id, title, description, start_time, end_time;

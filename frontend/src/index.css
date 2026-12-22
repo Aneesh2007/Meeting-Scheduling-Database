@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/inter";
+@import "react-big-calendar/lib/addons/dragAndDrop/styles.css";
 @import "./components/shadcn-big-calendar/shadcn-big-calendar.css";
 
 html,
@@ -37,6 +38,7 @@ body {
     --color-input: var(--input);
     --color-border: var(--border);
     --color-destructive: var(--destructive);
+    --color-warning: var(--warning);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
     --color-muted-foreground: var(--muted-foreground);
@@ -61,24 +63,26 @@ body {
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
+    color-scheme: light;
+    --background: oklch(0.975 0.004 200);
+    --foreground: oklch(0.22 0.02 220);
     --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
+    --card-foreground: oklch(0.22 0.02 220);
     --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
+    --popover-foreground: oklch(0.22 0.02 220);
+    --primary: oklch(0.47 0.085 195);
+    --primary-foreground: oklch(0.99 0 0);
     --secondary: oklch(0.97 0 0);
     --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
+    --muted: oklch(0.955 0.006 200);
+    --muted-foreground: oklch(0.48 0.015 215);
+    --accent: oklch(0.945 0.012 195);
     --accent-foreground: oklch(0.205 0 0);
+    --warning: oklch(0.62 0.13 65);
     --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
+    --border: oklch(0.905 0.008 205);
+    --input: oklch(0.88 0.01 205);
+    --ring: oklch(0.6 0.08 195);
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
@@ -96,24 +100,26 @@ body {
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
+    color-scheme: dark;
+    --background: oklch(0.185 0.012 220);
     --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
+    --card: oklch(0.225 0.014 220);
     --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
+    --popover: oklch(0.25 0.015 220);
     --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
+    --primary: oklch(0.76 0.09 190);
+    --primary-foreground: oklch(0.2 0.03 210);
+    --secondary: oklch(0.3 0.016 220);
     --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
+    --muted: oklch(0.28 0.015 220);
+    --muted-foreground: oklch(0.73 0.015 215);
+    --accent: oklch(0.31 0.02 210);
     --accent-foreground: oklch(0.985 0 0);
+    --warning: oklch(0.8 0.13 80);
     --destructive: oklch(0.704 0.191 22.216);
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
+    --ring: oklch(0.6 0.07 190);
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
@@ -139,4 +145,64 @@ body {
   html {
     @apply font-sans;
     }
+}
+
+/* Calendar tweaks on top of shadcn-big-calendar.css */
+.rbc-calendar {
+  background-color: transparent;
+}
+.rbc-time-view,
+.rbc-month-view,
+.rbc-agenda-view {
+  border-top: 1px solid var(--border);
+}
+.rbc-day-bg,
+.rbc-time-header,
+.rbc-time-gutter {
+  background-color: transparent;
+}
+.rbc-today {
+  background-image: none;
+  background-color: color-mix(in oklab, var(--primary) 7%, transparent);
+}
+.rbc-toolbar .rbc-toolbar-label {
+  min-width: 0;
+}
+.rbc-event.event-pending {
+  --event-bg: var(--card);
+  --event-color: var(--foreground);
+  --event-border: var(--primary);
+  border-style: dashed;
+}
+.rbc-event.event-guest {
+  --event-bg: color-mix(in oklab, var(--primary) 22%, var(--card));
+  --event-color: var(--foreground);
+  --event-border: color-mix(in oklab, var(--primary) 45%, var(--card));
+}
+.rbc-event.event-past {
+  opacity: 0.65;
+}
+.rbc-agenda-view .rbc-agenda-event-cell,
+.rbc-agenda-view tr {
+  cursor: pointer;
+}
+/* The agenda paints whole rows with the event class; keep rows readable. */
+.rbc-agenda-view tr.event-past {
+  color: var(--muted-foreground);
+}
+.rbc-addons-dnd .rbc-addons-dnd-resizable {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+/* Multi-day meetings are drawn in the time grid, so this row is always empty. */
+.rbc-time-view .rbc-allday-cell {
+  display: none;
+}
+.rbc-day-slot .rbc-event-content {
+  white-space: normal;
+}
+/* After a fast drag the library can leave its preview behind in a column it skipped. */
+.rbc-addons-dnd:not(.rbc-addons-dnd-is-dragging) .rbc-addons-dnd-drag-preview {
+  display: none;
 }

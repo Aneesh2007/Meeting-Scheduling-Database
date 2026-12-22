@@ -12,6 +12,10 @@ class Settings:
 
     @property
     def DATABASE_URL(self) -> str:
+        # A full connection string (hosted Postgres) wins over the DB_* parts.
+        if url := os.getenv("DATABASE_URL"):
+            return url
+
         from urllib.parse import quote
 
         user = quote(self.DB_USER, safe="")

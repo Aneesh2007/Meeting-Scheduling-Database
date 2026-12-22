@@ -1,5 +1,7 @@
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
+
 from app.database import fetch_all, fetch_one
 
 CATEGORY = "02_availability"
@@ -77,3 +79,48 @@ def is_free(
     """params: $1 user_id, $2 start, $3 end -> returns bool"""
     row = fetch_one(CATEGORY, "is_free.sql", user_id, start, end)
     return bool(row and row.get("is_free"))
+
+
+SLOT_STEP = timedelta(minutes=15)
+MAX_SLOTS_PER_DAY = 3
+
+
+def _round_up(moment: datetime) -> datetime:
+    step = SLOT_STEP.total_seconds()
+    seconds = moment.timestamp()
+    return datetime.fromtimestamp(-(-seconds // step) * step, tz=timezone.utc)
+
+
+def suggest_slots(
+    user_ids: list[int],
+    range_start: datetime,
+    range_end: datetime,
+    duration: timedelta,
+    zone: ZoneInfo,
+    day_start: int = 9,
+    day_end: int = 18,
+    limit: int = 6,
+) -> list[dict[str, datetime]]:
+    """Weekday, working-hours slots when all users are free, at most a few per day."""
+    gaps = find_free_gaps(user_ids, range_start, range_end, duration, 500)
+    slots: list[dict[str, datetime]] = []
+    per_day: dict[Any, int] = {}
+
+    for gap in gaps:
+        day = gap["start_time"].astimezone(zone).date()
+        last_day = gap["end_time"].astimezone(zone).date()
+        while day <= last_day:
+            if day.weekday() < 5:
+                midnight = datetime.combine(day, time.min)
+                opens = (midnight + timedelta(hours=day_start)).replace(tzinfo=zone)
+                closes = (midnight + timedelta(hours=day_end)).replace(tzinfo=zone)
+                start = _round_up(max(gap["start_time"], opens))
+                latest_end = min(gap["end_time"], closes)
+                while start + duration <= latest_end and per_day.get(day, 0) < MAX_SLOTS_PER_DAY:
+                    slots.append({"start_time": start, "end_time": start + duration})
+                    per_day[day] = per_day.get(day, 0) + 1
+                    if len(slots) >= limit:
+                        return slots
+                    start += max(duration, timedelta(minutes=30))
+            day += timedelta(days=1)
+    return slots

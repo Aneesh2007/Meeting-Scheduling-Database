@@ -1,12 +1,14 @@
+export type RsvpStatus = "ACCEPTED" | "DECLINED" | "PENDING"
 
 export type MeetingEvent = {
-  id: string
+  id: number
   title: string
   description: string
   start: Date
   end: Date
-  participants: string[]
+  isOwner: boolean
+  ownerName: string
+  status: RsvpStatus
+  participantCount: number
+  starred: boolean
 }
-
-export type CreateMeetingInput = Omit<MeetingEvent, "id">
-

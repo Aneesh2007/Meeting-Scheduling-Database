@@ -1,7 +1,13 @@
-import { Calendar } from "react-big-calendar";
-import "react-big-calendar/lib/addons/dragAndDrop/styles.css";
-import "./shadcn-big-calendar.css";
+import { Calendar } from "react-big-calendar"
+import dragAndDropModule from "react-big-calendar/lib/addons/dragAndDrop"
 
-const ShadcnBigCalendar = Calendar;
+import type { MeetingEvent } from "@/types/meeting"
 
-export default ShadcnBigCalendar;
+// The addon is CommonJS, so some bundlers hand back the module instead of its default export.
+const withDragAndDrop =
+  (dragAndDropModule as unknown as { default?: typeof dragAndDropModule }).default ??
+  dragAndDropModule
+
+const ShadcnBigCalendar = withDragAndDrop<MeetingEvent>(Calendar)
+
+export default ShadcnBigCalendar
