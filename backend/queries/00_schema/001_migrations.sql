@@ -1,7 +1,7 @@
-CREATE EXTENSION IF NOT EXISTS pgcrypto; 
+-- Safe to run repeatedly: every object is created only if it is missing.
 CREATE EXTENSION IF NOT EXISTS vector;
 
-CREATE TABLE Users (
+CREATE TABLE IF NOT EXISTS Users (
     user_id  SERIAL PRIMARY KEY,
     username VARCHAR(50)  UNIQUE NOT NULL,
     email    VARCHAR(100) UNIQUE NOT NULL,
@@ -9,7 +9,7 @@ CREATE TABLE Users (
     timezone TEXT NOT NULL DEFAULT 'UTC'
 );
 
-CREATE TABLE Events (
+CREATE TABLE IF NOT EXISTS Events (
     event_id    SERIAL PRIMARY KEY,
     user_id     INT NOT NULL
         REFERENCES Users(user_id)
@@ -22,7 +22,7 @@ CREATE TABLE Events (
     CONSTRAINT events_time_order CHECK (end_time > start_time)
 );
 
-CREATE TABLE EventParticipants (
+CREATE TABLE IF NOT EXISTS EventParticipants (
     event_id INT NOT NULL
         REFERENCES Events(event_id)
         ON DELETE CASCADE,
@@ -35,7 +35,7 @@ CREATE TABLE EventParticipants (
         CHECK (status IN ('PENDING', 'ACCEPTED', 'DECLINED'))
 );
 
-CREATE TABLE UserCalendar (
+CREATE TABLE IF NOT EXISTS UserCalendar (
     calendar_entry_id SERIAL PRIMARY KEY,
     user_id  INT NOT NULL
         REFERENCES Users(user_id)
@@ -46,7 +46,7 @@ CREATE TABLE UserCalendar (
     CONSTRAINT usercalendar_user_event_unique UNIQUE (user_id, event_id)
 );
 
-CREATE TABLE EventEmbeddings (
+CREATE TABLE IF NOT EXISTS EventEmbeddings (
     embedding_id SERIAL PRIMARY KEY,
     event_id     INT UNIQUE NOT NULL
         REFERENCES Events(event_id)
@@ -56,11 +56,11 @@ CREATE TABLE EventEmbeddings (
     embedded_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE UNIQUE INDEX idx_users_email_lower    ON Users (lower(email)); 
-CREATE UNIQUE INDEX idx_users_username_lower ON Users (lower(username));
-CREATE INDEX idx_events_user_start        ON Events (user_id, start_time);
-CREATE INDEX idx_events_start_end         ON Events (start_time, end_time);
-CREATE INDEX idx_participants_user_status ON EventParticipants (user_id, status);
-CREATE INDEX idx_usercalendar_user        ON UserCalendar (user_id);
-CREATE INDEX idx_event_embeddings_hnsw
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower    ON Users (lower(email)); 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON Users (lower(username));
+CREATE INDEX IF NOT EXISTS idx_events_user_start        ON Events (user_id, start_time);
+CREATE INDEX IF NOT EXISTS idx_events_start_end         ON Events (start_time, end_time);
+CREATE INDEX IF NOT EXISTS idx_participants_user_status ON EventParticipants (user_id, status);
+CREATE INDEX IF NOT EXISTS idx_usercalendar_user        ON UserCalendar (user_id);
+CREATE INDEX IF NOT EXISTS idx_event_embeddings_hnsw
     ON EventEmbeddings USING hnsw (vector_data vector_cosine_ops);

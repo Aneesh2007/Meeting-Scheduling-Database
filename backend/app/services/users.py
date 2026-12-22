@@ -26,3 +26,8 @@ def get_user_by_username(username: str) -> dict[str, Any] | None:
 def find_user(query: str, limit: int = 10) -> list[dict[str, Any]]:
     """params: $1 query (name or email fragment), $2 limit"""
     return fetch_all(CATEGORY, "find_user.sql", query, limit)
+
+
+def create_user(username: str, email: str, timezone: str = "UTC") -> dict[str, Any] | None:
+    """params: $1 username, $2 email, $3 IANA timezone"""
+    return fetch_one(CATEGORY, "create_user.sql", username, email, timezone, commit=True)

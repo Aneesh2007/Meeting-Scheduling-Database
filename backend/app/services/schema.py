@@ -14,3 +14,7 @@ def create_views() -> None:
 def init_db() -> None:
     run_migrations()
     create_views()
+
+
+def load_demo_data() -> None:
+    execute_script(CATEGORY, "003_demo_data.sql")

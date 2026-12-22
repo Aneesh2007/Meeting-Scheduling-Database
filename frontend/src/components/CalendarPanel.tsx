@@ -1,489 +1,164 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import moment from "moment"
-import {
-  momentLocalizer,
-  type View,
-} from "react-big-calendar"
+import { momentLocalizer, type EventProps, type View } from "react-big-calendar"
+import type { EventInteractionArgs } from "react-big-calendar/lib/addons/dragAndDrop"
+import { ArrowRightLeft, Plus, Search, Star, Users } from "lucide-react"
 
 import ShadcnBigCalendar from "@/components/shadcn-big-calendar/shadcn-big-calendar"
-import CreateEventDialog from "@/components/CreateEventDialog"
-import type { MeetingEvent } from "@/types/meeting"
-import {
-  updateEvent as apiUpdateEvent,
-  deleteEvent as apiDeleteEvent,
-  rescheduleEvent as apiRescheduleEvent,
-  duplicateEvent as apiDuplicateEvent,
-} from "@/lib/api"
-import {
-  Button,
-} from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
+import { searchEvents, type EventSummary } from "@/lib/api"
+import { formatRange } from "@/lib/dates"
+import type { MeetingEvent } from "@/types/meeting"
 
 const localizer = momentLocalizer(moment)
+const views: View[] = ["month", "week", "day", "agenda"]
+const scrollToTime = new Date(1970, 0, 1, 8)
 
 type CalendarPanelProps = {
   userId: number
   events: MeetingEvent[]
-  onEventsChange: React.Dispatch<React.SetStateAction<MeetingEvent[]>>
+  loading: boolean
+  date: Date
+  onDateChange: (date: Date) => void
+  onOpenEvent: (event: MeetingEvent) => void
+  onOpenEventId: (eventId: number) => void
+  onCreate: (range?: { start: Date; end: Date }) => void
+  onMove: (event: MeetingEvent, start: Date, end: Date) => void
+  onBulkMove: () => void
 }
 
-// -------------------------------------------------------
-// Edit Event Dialog
-// -------------------------------------------------------
-
-type EditEventDialogProps = {
-  event: MeetingEvent
-  userId: number
-  onUpdate: (event: MeetingEvent) => void
-  onDelete: () => void
-  onClose: () => void
-  open: boolean
+function EventContent({ event }: EventProps<MeetingEvent>) {
+  return (
+    <span title={`${event.title}\n${formatRange(event.start, event.end)}`}>
+      {event.starred && <Star className="mr-1 inline size-3 fill-current" aria-label="Starred" />}
+      {event.title}
+      {event.participantCount > 0 && (
+        <span className="ml-1.5 inline-flex items-center gap-0.5 text-[0.7rem] opacity-80">
+          <Users className="size-3" aria-label="People" /> {event.participantCount + 1}
+        </span>
+      )}
+    </span>
+  )
 }
 
-function EditEventDialog({
-  event,
-  userId,
-  onUpdate,
-  onDelete,
-  onClose,
-  open,
-}: EditEventDialogProps) {
-  const [title, setTitle] = useState(event.title)
-  const [description, setDescription] = useState(event.description)
-  const [start, setStart] = useState(
-    new Date(event.start.getTime() - event.start.getTimezoneOffset() * 60_000)
-      .toISOString()
-      .slice(0, 16),
-  )
-  const [end, setEnd] = useState(
-    new Date(event.end.getTime() - event.end.getTimezoneOffset() * 60_000)
-      .toISOString()
-      .slice(0, 16),
-  )
-  const [error, setError] = useState("")
+function eventProps(event: MeetingEvent) {
+  const kind =
+    event.status === "PENDING" ? "event-pending" : event.isOwner ? "event-variant-primary" : "event-guest"
+  return { className: event.end < new Date() ? `${kind} event-past` : kind }
+}
 
-  function handleSubmit(evt: React.FormEvent<HTMLFormElement>) {
-    evt.preventDefault()
-    setError("")
+function EventSearch({ userId, onOpen }: { userId: number; onOpen: (event: EventSummary) => void }) {
+  const [text, setText] = useState("")
+  const [results, setResults] = useState<EventSummary[] | null>(null)
+  const term = text.trim()
 
-    const startDate = new Date(start)
-    const endDate = new Date(end)
-    if (endDate <= startDate) {
-      setError("The end time must be after the start time.")
-      return
+  useEffect(() => {
+    if (!term) return
+    let stale = false
+    const timer = setTimeout(() => {
+      searchEvents(userId, term)
+        .catch(() => [])
+        .then((rows) => !stale && setResults(rows))
+    }, 250)
+    return () => {
+      stale = true
+      clearTimeout(timer)
     }
+  }, [userId, term])
 
-    const updated: MeetingEvent = {
-      ...event,
-      title: title.trim(),
-      description: description.trim(),
-      start: startDate,
-      end: endDate,
-    }
-
-    apiUpdateEvent(userId, Number(event.id), {
-      title: updated.title,
-      description: updated.description,
-      start: updated.start,
-      end: updated.end,
-    })
-      .then(() => {
-        onUpdate(updated)
-        onClose()
-      })
-      .catch((err) => {
-        setError(
-          err instanceof Error ? err.message : "Failed to update event.",
-        )
-      })
-  }
-
-  function handleDelete() {
-    apiDeleteEvent(userId, Number(event.id))
-      .then(() => {
-        onDelete()
-        onClose()
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : "Failed to delete event.")
-      })
+  function close() {
+    setText("")
+    setResults(null)
   }
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogTrigger
-        render={<Button variant="outline" size="sm" disabled={!open} />}
-      >
-        <span>
-          Edit
-        </span>
-      </DialogTrigger>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Edit event</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="edit-title">Event title</Label>
-            <Input
-              id="edit-title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              required
-              maxLength={100}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="edit-description">Description</Label>
-            <Textarea
-              id="edit-description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={2}
-            />
-          </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="edit-start">Start</Label>
-              <Input
-                id="edit-start"
-                type="datetime-local"
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-end">End</Label>
-              <Input
-                id="edit-end"
-                type="datetime-local"
-                value={end}
-                onChange={(e) => setEnd(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">{error}</p>
+    <div className="relative min-w-0 flex-1 sm:max-w-64">
+      <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-muted-foreground" />
+      <Input
+        type="search"
+        value={text}
+        aria-label="Search meetings"
+        placeholder="Search meetings"
+        className="h-8 pl-8"
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => event.key === "Escape" && close()}
+      />
+      {term && results && (
+        <ul className="absolute top-full right-0 left-0 z-40 mt-1 max-h-72 min-w-64 overflow-y-auto rounded-md border bg-popover p-1 shadow-md">
+          {results.map((row) => (
+            <li key={row.event_id}>
+              <button
+                type="button"
+                className="w-full rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted"
+                onClick={() => {
+                  onOpen(row)
+                  close()
+                }}
+              >
+                <span className="block truncate">{row.title}</span>
+                <span className="text-xs text-muted-foreground">
+                  {formatRange(new Date(row.start_time), new Date(row.end_time))}
+                </span>
+              </button>
+            </li>
+          ))}
+          {results.length === 0 && (
+            <li className="px-2 py-1.5 text-sm text-muted-foreground">No meetings match.</li>
           )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={handleDelete}
-            >
-              Delete event
-            </Button>
-            <Button type="submit">Save changes</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </ul>
+      )}
+    </div>
   )
 }
-
-// -------------------------------------------------------
-// Reschedule Event Dialog
-// -------------------------------------------------------
-
-type RescheduleEventDialogProps = {
-  event: MeetingEvent
-  userId: number
-  onReschedule: (event: MeetingEvent) => void
-  onClose: () => void
-  open: boolean
-}
-
-function RescheduleEventDialog({
-  event,
-  userId,
-  onReschedule,
-  onClose,
-  open,
-}: RescheduleEventDialogProps) {
-  const [newStart, setNewStart] = useState(
-    new Date(event.start.getTime() - event.start.getTimezoneOffset() * 60_000)
-      .toISOString()
-      .slice(0, 16),
-  )
-  const [newEnd, setNewEnd] = useState(
-    new Date(event.end.getTime() - event.end.getTimezoneOffset() * 60_000)
-      .toISOString()
-      .slice(0, 16),
-  )
-  const [error, setError] = useState("")
-
-  function handleSubmit(evt: React.FormEvent<HTMLFormElement>) {
-    evt.preventDefault()
-    setError("")
-
-    const startDate = new Date(newStart)
-    const endDate = new Date(newEnd)
-    if (endDate <= startDate) {
-      setError("The end time must be after the start time.")
-      return
-    }
-
-    apiRescheduleEvent(userId, Number(event.id), startDate, endDate)
-      .then(() => {
-        onReschedule({
-          ...event,
-          start: startDate,
-          end: endDate,
-        })
-        onClose()
-      })
-      .catch((err) => {
-        setError(
-          err instanceof Error ? err.message : "Failed to reschedule event.",
-        )
-      })
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogTrigger
-        render={<Button variant="outline" size="sm" disabled={!open} />}
-      >
-        <span>
-          Reschedule
-        </span>
-      </DialogTrigger>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Reschedule event</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="reschedule-start">New start</Label>
-              <Input
-                id="reschedule-start"
-                type="datetime-local"
-                value={newStart}
-                onChange={(e) => setNewStart(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="reschedule-end">New end</Label>
-              <Input
-                id="reschedule-end"
-                type="datetime-local"
-                value={newEnd}
-                onChange={(e) => setNewEnd(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">{error}</p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit">Reschedule</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-// -------------------------------------------------------
-// Duplicate Event Dialog
-// -------------------------------------------------------
-
-type DuplicateEventDialogProps = {
-  event: MeetingEvent
-  userId: number
-  onDuplicate: (event: MeetingEvent) => void
-  onClose: () => void
-  open: boolean
-}
-
-function DuplicateEventDialog({
-  event,
-  userId,
-  onDuplicate,
-  onClose,
-  open,
-}: DuplicateEventDialogProps) {
-  const [newStart, setNewStart] = useState(() => {
-    const now = new Date()
-    return new Date(
-      now.getTime() + 60 * 60 * 1000 - now.getTimezoneOffset() * 60_000,
-    )
-      .toISOString()
-      .slice(0, 16)
-  })
-  const [error, setError] = useState("")
-
-  function handleSubmit(evt: React.FormEvent<HTMLFormElement>) {
-    evt.preventDefault()
-    setError("")
-
-    const startDate = new Date(newStart)
-    apiDuplicateEvent(userId, Number(event.id), startDate)
-      .then((backend) => {
-        onDuplicate({
-          id: String(backend.event_id),
-          title: backend.title,
-          description: backend.description ?? "",
-          start: new Date(backend.start_time),
-          end: new Date(backend.end_time),
-          participants: [],
-        })
-        onClose()
-      })
-      .catch((err) => {
-        setError(
-          err instanceof Error ? err.message : "Failed to duplicate event.",
-        )
-      })
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogTrigger
-        render={<Button variant="outline" size="sm" disabled={!open} />}
-      >
-        <span>
-          Duplicate
-        </span>
-      </DialogTrigger>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Duplicate event</DialogTitle>
-          <DialogDescription>
-            Create a copy of this event at a new time.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="duplicate-start">New start time</Label>
-            <Input
-              id="duplicate-start"
-              type="datetime-local"
-              value={newStart}
-              onChange={(e) => setNewStart(e.target.value)}
-              required
-            />
-          </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">{error}</p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit">Duplicate</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-// -------------------------------------------------------
-// CalendarPanel
-// -------------------------------------------------------
 
 export default function CalendarPanel({
   userId,
   events,
-  onEventsChange,
+  loading,
+  date,
+  onDateChange,
+  onOpenEvent,
+  onOpenEventId,
+  onCreate,
+  onMove,
+  onBulkMove,
 }: CalendarPanelProps) {
-  const [view, setView] = useState<View>("week")
-  const [date, setDate] = useState(new Date())
-  const [selectedEvent, setSelectedEvent] = useState<MeetingEvent | null>(null)
-  const [dialogMode, setDialogMode] = useState<
-    "edit" | "reschedule" | "duplicate" | null
-  >(null)
+  const [view, setView] = useState<View>(() =>
+    window.matchMedia("(max-width: 767px)").matches ? "day" : "week",
+  )
 
-  const editOpen = dialogMode === "edit" && selectedEvent != null
-  const rescheduleOpen = dialogMode === "reschedule" && selectedEvent != null
-  const duplicateOpen = dialogMode === "duplicate" && selectedEvent != null
-
-  function handleEventClick(event: MeetingEvent) {
-    setSelectedEvent(event)
-  }
-
-  function handleUpdate(updated: MeetingEvent) {
-    onEventsChange((current) =>
-      current.map((e) => (e.id === updated.id ? updated : e)),
-    )
-    setSelectedEvent(null)
-    setDialogMode(null)
-  }
-
-  function handleReschedule(updated: MeetingEvent) {
-    onEventsChange((current) =>
-      current.map((e) => (e.id === updated.id ? updated : e)),
-    )
-    setSelectedEvent(null)
-    setDialogMode(null)
-  }
-
-  function handleDuplicate(added: MeetingEvent) {
-    onEventsChange((current) => [...current, added])
-    setSelectedEvent(null)
-    setDialogMode(null)
-  }
-
-  function handleDelete() {
-    if (!selectedEvent) return
-    onEventsChange((current) =>
-      current.filter((e) => e.id !== selectedEvent.id),
-    )
-    setSelectedEvent(null)
-    setDialogMode(null)
+  function handleMove({ event, start, end }: EventInteractionArgs<MeetingEvent>) {
+    const newStart = new Date(start)
+    const newEnd = new Date(end)
+    const unchanged = +newStart === +event.start && +newEnd === +event.end
+    if (!unchanged && newEnd > newStart) onMove(event, newStart, newEnd)
   }
 
   return (
-    <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card">
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold">Calendar</h2>
-          <p className="text-xs text-muted-foreground">
-            {events.length} event{events.length !== 1 ? "s" : ""}
-          </p>
-        </div>
-
-        <CreateEventDialog
+    <section
+      aria-label="Calendar"
+      aria-busy={loading}
+      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card"
+    >
+      <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
+        <EventSearch
+          key={userId}
           userId={userId}
-          onCreate={(backend) => {
-            const newEvent: MeetingEvent = {
-              id: String(backend.event_id),
-              title: backend.title,
-              description: backend.description ?? "",
-              start: new Date(backend.start_time),
-              end: new Date(backend.end_time),
-              participants: [],
-            }
-            onEventsChange((current) => [...current, newEvent])
+          onOpen={(row) => {
+            onDateChange(new Date(row.start_time))
+            onOpenEventId(row.event_id)
           }}
         />
-
+        <Button variant="outline" size="sm" className="ml-auto" onClick={onBulkMove} title="Shift many meetings at once">
+          <ArrowRightLeft /> <span className="hidden sm:inline">Shift meetings</span>
+        </Button>
+        <Button size="sm" onClick={() => onCreate()}>
+          <Plus /> New meeting
+        </Button>
       </header>
 
-      <div className="min-h-0 min-w-0 flex-1 p-2">
+      <div className="min-h-0 min-w-0 flex-1 p-1">
         <ShadcnBigCalendar
           localizer={localizer}
           events={events}
@@ -491,61 +166,37 @@ export default function CalendarPanel({
           endAccessor="end"
           titleAccessor="title"
           date={date}
-          onNavigate={setDate}
+          onNavigate={onDateChange}
           view={view}
+          views={views}
           onView={setView}
+          scrollToTime={scrollToTime}
+          showMultiDayTimes
+          dayLayoutAlgorithm="no-overlap"
+          popup
+          selectable
+          resizable
+          draggableAccessor="isOwner"
+          resizableAccessor="isOwner"
+          onEventDrop={handleMove}
+          onEventResize={handleMove}
+          onSelectSlot={({ start, end, action }) => {
+            // A click in month view selects a whole day, so offer 9 to 10 AM instead.
+            const wholeDay = view === "month"
+            const from = wholeDay ? moment(start).hour(9).toDate() : start
+            const to = wholeDay || action === "click" ? moment(from).add(1, "hour").toDate() : end
+            onCreate({ start: from, end: to })
+          }}
+          onSelectEvent={onOpenEvent}
+          onKeyPressEvent={(event, key) => {
+            if ((key as unknown as KeyboardEvent).key === "Enter") onOpenEvent(event)
+          }}
+          eventPropGetter={eventProps}
+          components={{ event: EventContent }}
+          messages={{ noEventsInRange: "No meetings in this period." }}
           style={{ height: "100%", width: "100%" }}
-          eventPropGetter={() => ({
-            className: "event-variant-primary",
-          })}
-          onSelectEvent={(event: MeetingEvent) => {
-            handleEventClick(event)
-            setDialogMode("edit")
-          }}
-          onDoubleClickEvent={(event: MeetingEvent) => {
-            handleEventClick(event)
-            setDialogMode("edit")
-          }}
         />
       </div>
-
-      {selectedEvent && (
-        <>
-          <EditEventDialog
-            event={selectedEvent}
-            userId={userId}
-            onUpdate={handleUpdate}
-            onDelete={handleDelete}
-            onClose={() => {
-              setSelectedEvent(null)
-              setDialogMode(null)
-            }}
-            open={editOpen}
-          />
-
-          <RescheduleEventDialog
-            event={selectedEvent}
-            userId={userId}
-            onReschedule={handleReschedule}
-            onClose={() => {
-              setSelectedEvent(null)
-              setDialogMode(null)
-            }}
-            open={rescheduleOpen}
-          />
-
-          <DuplicateEventDialog
-            event={selectedEvent}
-            userId={userId}
-            onDuplicate={handleDuplicate}
-            onClose={() => {
-              setSelectedEvent(null)
-              setDialogMode(null)
-            }}
-            open={duplicateOpen}
-          />
-        </>
-      )}
     </section>
   )
 }

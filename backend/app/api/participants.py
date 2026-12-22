@@ -27,8 +27,8 @@ def get_participants(event_id: int, user_id: int = Query(..., gt=0)):
 @router.post("/{event_id}/participants")
 def add_participants(
     event_id: int,
+    payload: AddParticipantsRequest,
     user_id: int = Query(..., gt=0),
-    payload: AddParticipantsRequest = None,
 ):
     added = participants.add_participants(
         user_id=user_id,
@@ -59,8 +59,8 @@ def remove_participant(
 @router.put("/{event_id}/respond")
 def respond_to_invitation(
     event_id: int,
+    payload: RespondInvitationRequest,
     user_id: int = Query(..., gt=0),
-    payload: RespondInvitationRequest = None,
 ):
     result = participants.respond_to_invitation(
         user_id=user_id,

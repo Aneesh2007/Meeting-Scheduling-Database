@@ -1,7 +1,7 @@
-
 import { useState, type FormEvent, type KeyboardEvent } from "react"
 import { ArrowUp, RotateCcw } from "lucide-react"
 
+import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Button } from "@/components/ui/button"
 import {
   InputGroup,
@@ -9,14 +9,7 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
-import {
-  Message,
-  MessageContent,
-} from "@/components/ui/message"
-import {
-  Bubble,
-  BubbleContent,
-} from "@/components/ui/bubble"
+import { Message, MessageContent } from "@/components/ui/message"
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -25,234 +18,197 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller"
-import { sendChat } from "@/lib/api"
+import { errorMessage, sendChat, type PendingAction } from "@/lib/api"
 
 type ChatMessage = {
   id: string
   role: "user" | "assistant"
   content: string
+  failed?: boolean
 }
 
 type ChatPanelProps = {
-  onSqlChange: (sql: string) => void
   userId: number
   onActionCompleted: () => void
 }
 
-type PendingAction = {
-  id: string
-  summary: string
-}
+const suggestions = [
+  "What's on this week?",
+  "When am I free tomorrow?",
+  "Any pending invitations?",
+]
+const HISTORY_LENGTH = 10
+const MAX_MESSAGE = 4000
 
-const welcomeMessage: ChatMessage = {
-  id: "welcome",
-  role: "assistant",
-  content:
-    " ",
-}
-
-export default function ChatPanel({
-  onSqlChange,
-  userId,
-  onActionCompleted,
-}: ChatPanelProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    welcomeMessage,
-  ])
+/** Mount with key={userId} so one person's chat never carries over to another. */
+export default function ChatPanel({ userId, onActionCompleted }: ChatPanelProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState("")
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
+  const [thinking, setThinking] = useState(false)
 
-  async function confirmAction() {
-    if (!pendingAction) return
+  function append(role: ChatMessage["role"], content: string, failed = false) {
+    setMessages((current) => [...current, { id: crypto.randomUUID(), role, content, failed }])
+  }
 
+  async function send(text: string) {
+    if (!text || thinking) return
+    const history = messages
+      .filter((message) => !message.failed)
+      .slice(-HISTORY_LENGTH)
+      .map(({ role, content }) => ({ role, content: content.slice(0, 6000) }))
+    append("user", text)
+    setInput("")
+    setPendingAction(null)
+    setThinking(true)
     try {
-      const reply = await sendChat(userId, "Confirm", [], pendingAction.id)
-      setMessages((current) => [
-        ...current,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content: reply.reply,
-        },
-      ])
-      setPendingAction(null)
-      onActionCompleted()
+      const response = await sendChat(userId, text, history)
+      append("assistant", response.reply)
+      setPendingAction(response.pending_action)
     } catch (error) {
-      setMessages((current) => [
-        ...current,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content:
-            error instanceof Error
-              ? error.message
-              : "The calendar operation failed.",
-        },
-      ])
+      append("assistant", errorMessage(error), true)
+    } finally {
+      setThinking(false)
     }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    const text = input.trim()
-    if (!text) return
-
-    setMessages((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        role: "user",
-        content: text,
-      },
-      {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: "Thinking…",
-      },
-    ])
-    setInput("")
-
+  async function confirmAction() {
+    if (!pendingAction || thinking) return
+    const { id } = pendingAction
+    setPendingAction(null)
+    setThinking(true)
     try {
-      const history = messages
-        .filter((message) => message.id !== "welcome" && message.content !== "Thinking…")
-        .map(({ role, content }) => ({ role, content }))
-      const reply = await sendChat(userId, text, history)
-      setMessages((current) => [
-        ...current.slice(0, -1),
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content: reply.reply,
-        },
-      ])
-      setPendingAction(
-        reply.pending_action
-          ? {
-              id: reply.pending_action.id,
-              summary: reply.pending_action.summary,
-            }
-          : null,
-      )
-      onSqlChange(reply.sql_preview ?? "-- No backend preview available")
+      append("assistant", (await sendChat(userId, "Confirm", [], id)).reply)
+      onActionCompleted()
     } catch (error) {
-      setMessages((current) => [
-        ...current.slice(0, -1),
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content:
-            error instanceof Error
-              ? error.message
-              : "The assistant request failed.",
-        },
-      ])
+      append("assistant", errorMessage(error), true)
+    } finally {
+      setThinking(false)
     }
+  }
 
+  function dismissAction() {
+    setPendingAction(null)
+    append("assistant", "Okay, I left your calendar as it is.")
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void send(input.trim())
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      event.currentTarget.form?.requestSubmit()
+      void send(input.trim())
     }
   }
 
-  function resetChat() {
-    setMessages([{ ...welcomeMessage }])
-    setInput("")
-    onSqlChange("-- Send a message to generate a SQL preview")
-  }
-
   return (
-    <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card">
-      <header className="flex shrink-0 items-center justify-between border-b px-4 py-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold">Chat Interface</h2>
-        </div>
-
+    <section aria-label="Assistant" className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
+      <header className="flex shrink-0 items-center justify-between border-b px-3 py-2">
+        <h2 className="text-sm font-semibold">Assistant</h2>
         <Button
-          type="button"
           variant="ghost"
-          size="icon"
-          onClick={resetChat}
+          size="icon-sm"
+          disabled={thinking || messages.length === 0}
+          onClick={() => {
+            setMessages([])
+            setPendingAction(null)
+          }}
           aria-label="Start a new chat"
           title="New chat"
         >
-          <RotateCcw className="size-4" />
+          <RotateCcw />
         </Button>
       </header>
 
-      <MessageScrollerProvider autoScroll>
-        <MessageScroller className="min-h-0 flex-1">
-          <MessageScrollerViewport>
-            <MessageScrollerContent className="gap-4 p-4">
-              {messages.map((message) => (
-                <MessageScrollerItem
-                  key={message.id}
-                  messageId={message.id}
-                  scrollAnchor={message.role === "user"}
-                >
-                  <Message
-                    align={message.role === "user" ? "end" : "start"}
+      {messages.length === 0 ? (
+        <div className="flex min-h-0 flex-1 flex-col justify-end gap-3 overflow-y-auto p-4">
+          <p className="text-sm text-muted-foreground">
+            Ask about your schedule, find a time, or describe a meeting to set up. Nothing changes until you confirm.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {suggestions.map((text) => (
+              <Button key={text} variant="outline" size="xs" onClick={() => void send(text)}>
+                {text}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <MessageScrollerProvider autoScroll>
+          <MessageScroller className="min-h-0 flex-1">
+            <MessageScrollerViewport>
+              <MessageScrollerContent className="gap-4 p-4" aria-live="polite">
+                {messages.map((message) => (
+                  <MessageScrollerItem
+                    key={message.id}
+                    messageId={message.id}
+                    scrollAnchor={message.role === "user"}
                   >
-                    <MessageContent>
-                      {message.role === "user" ? (
-                        <Bubble align="end" variant="muted">
-                          <BubbleContent>
+                    <Message align={message.role === "user" ? "end" : "start"}>
+                      <MessageContent>
+                        {message.role === "user" ? (
+                          <Bubble align="end" variant="muted">
+                            <BubbleContent className="whitespace-pre-wrap">{message.content}</BubbleContent>
+                          </Bubble>
+                        ) : (
+                          <div className={`text-sm leading-6 break-words whitespace-pre-wrap ${message.failed ? "text-destructive" : ""}`}>
                             {message.content}
-                          </BubbleContent>
-                        </Bubble>
-                      ) : (
-                        <div className="whitespace-pre-wrap text-sm leading-6">
-                          {message.content}
-                        </div>
-                      )}
-                    </MessageContent>
-                  </Message>
-                </MessageScrollerItem>
-              ))}
-            </MessageScrollerContent>
-          </MessageScrollerViewport>
-
-          <MessageScrollerButton />
-        </MessageScroller>
-      </MessageScrollerProvider>
+                          </div>
+                        )}
+                      </MessageContent>
+                    </Message>
+                  </MessageScrollerItem>
+                ))}
+                {thinking && (
+                  <MessageScrollerItem messageId="thinking">
+                    <p className="animate-pulse text-sm text-muted-foreground">Thinking…</p>
+                  </MessageScrollerItem>
+                )}
+              </MessageScrollerContent>
+            </MessageScrollerViewport>
+            <MessageScrollerButton />
+          </MessageScroller>
+        </MessageScrollerProvider>
+      )}
 
       {pendingAction && (
-        <div className="shrink-0 border-t p-3">
-          <p className="mb-2 text-sm">{pendingAction.summary}</p>
-          <Button type="button" onClick={confirmAction} size="sm">
-            Confirm action
-          </Button>
+        <div className="max-h-48 shrink-0 overflow-y-auto border-t bg-muted/50 p-3">
+          <p className="mb-2 text-sm whitespace-pre-wrap">{pendingAction.summary}</p>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant={pendingAction.kind === "delete_event" ? "destructive" : "default"}
+              onClick={confirmAction}
+            >
+              {pendingAction.kind === "delete_event" ? "Delete meeting" : "Confirm"}
+            </Button>
+            <Button size="sm" variant="outline" onClick={dismissAction}>Cancel</Button>
+          </div>
         </div>
       )}
 
-      <form
-        onSubmit={handleSubmit}
-        className="shrink-0 border-t bg-background p-3"
-      >
+      <form onSubmit={handleSubmit} className="shrink-0 border-t p-3">
         <InputGroup>
           <InputGroupTextarea
             value={input}
+            maxLength={MAX_MESSAGE}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="..."
-            aria-label="Message the meeting assistant"
-            className="max-h-36 min-h-20 p-3"
+            placeholder="Book 30 minutes with Alex on Friday"
+            aria-label="Message the assistant"
+            className="max-h-36 min-h-14 p-3"
           />
-
           <InputGroupAddon align="block-end">
-            <span className="px-2 text-xs text-muted-foreground">
-              Enter to send · Shift+Enter for newline
-            </span>
-
+            <span className="px-2 text-xs text-muted-foreground">Shift+Enter for a new line</span>
             <InputGroupButton
               type="submit"
               size="icon-sm"
               variant="default"
               className="ml-auto rounded-full"
-              disabled={!input.trim()}
+              disabled={!input.trim() || thinking}
               aria-label="Send message"
             >
               <ArrowUp className="size-4" />

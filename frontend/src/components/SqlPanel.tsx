@@ -1,60 +1,83 @@
-
-import { useState } from "react"
-import { ChevronDown, ChevronUp, Copy } from "lucide-react"
+import { useEffect, useState } from "react"
+import { Copy, Trash2, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { toast } from "@/components/ui/toast"
+import { errorMessage, getQuerySql, type RequestTrace } from "@/lib/api"
 
 type SqlPanelProps = {
-  sql: string
+  traces: RequestTrace[]
+  onClear: () => void
+  onClose: () => void
 }
 
-export default function SqlPanel({ sql }: SqlPanelProps) {
-  const [expanded, setExpanded] = useState(true)
+/** Shows which .sql files the backend ran, newest request first. */
+export default function SqlPanel({ traces, onClear, onClose }: SqlPanelProps) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState<{ name: string; sql: string } | null>(null)
+  const selected = picked ?? traces[0]?.queries[0]?.query ?? null
+
+  useEffect(() => {
+    if (!selected) return
+    let stale = false
+    getQuerySql(selected)
+      .then(({ sql }) => !stale && setLoaded({ name: selected, sql }))
+      .catch((error) => !stale && setLoaded({ name: selected, sql: `-- ${errorMessage(error)}` }))
+    return () => {
+      stale = true
+    }
+  }, [selected])
+
+  const sql = loaded && loaded.name === selected ? loaded.sql : ""
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(sql)
+      toast.add({ type: "success", title: "SQL copied" })
+    } catch {
+      toast.add({ type: "error", title: "The browser blocked copying." })
+    }
+  }
 
   return (
-    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
-      <header className="flex shrink-0 items-center justify-between border-b px-3 py-2">
-        <h2 className="text-sm font-semibold">SQL Inspection</h2>
-
-        <div className="flex items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={!sql}
-            onClick={() => void navigator.clipboard.writeText(sql)}
-          >
-            <Copy className="mr-1 size-3.5" />
-            Copy
-          </Button>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={expanded ? "Collapse SQL content" : "Expand SQL content"}
-            onClick={() => setExpanded((value) => !value)}
-          >
-            {expanded ? (
-              <ChevronDown className="size-4" />
-            ) : (
-              <ChevronUp className="size-4" />
-            )}
-          </Button>
-        </div>
+    <section aria-label="SQL activity" className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
+      <header className="flex shrink-0 items-center gap-1 border-b px-3 py-1.5">
+        <h2 className="mr-auto text-sm font-semibold">SQL activity</h2>
+        <Button variant="ghost" size="xs" disabled={!sql} onClick={copy}><Copy /> Copy</Button>
+        <Button variant="ghost" size="xs" disabled={traces.length === 0} onClick={() => { setPicked(null); onClear() }}>
+          <Trash2 /> Clear
+        </Button>
+        <Button variant="ghost" size="icon-xs" aria-label="Hide SQL activity" onClick={onClose}><X /></Button>
       </header>
 
-      {expanded && (
-        <textarea
-          aria-label="Generated SQL"
-          readOnly
-          spellCheck={false}
-          value={sql}
-          placeholder="SQL go brrrrrrrrrrr"
-          className="min-h-0 flex-1 resize-none bg-muted/20 p-3 font-mono text-xs leading-5 outline-none"
-        />
+      {traces.length === 0 ? (
+        <p className="p-3 text-sm text-muted-foreground">Queries appear here as you use the app.</p>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(12rem,2fr)_3fr]">
+          <ol className="overflow-y-auto border-r p-1.5 text-xs">
+            {traces.map((trace) => (
+              <li key={trace.id} className="mb-1.5">
+                <p className="truncate px-1.5 text-muted-foreground">{trace.method} {trace.path}</p>
+                {trace.queries.map((query, index) => (
+                  <button
+                    key={index}
+                    type="button"
+                    aria-pressed={query.query === selected}
+                    onClick={() => setPicked(query.query)}
+                    className="flex w-full justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-muted aria-pressed:bg-muted"
+                  >
+                    <span className="truncate font-mono">{query.query.split("/")[1]}</span>
+                    <span className="shrink-0 text-muted-foreground tabular-nums">
+                      {query.rows} row{query.rows === 1 ? "" : "s"}, {query.ms} ms
+                    </span>
+                  </button>
+                ))}
+              </li>
+            ))}
+          </ol>
+          <pre className="overflow-auto p-3 font-mono text-xs leading-5">{sql}</pre>
+        </div>
       )}
     </section>
   )
 }
-
