@@ -3,6 +3,7 @@ import moment from "moment"
 import { BarChart3, CalendarCheck, Database, Moon, Sun } from "lucide-react"
 
 import AccountMenu from "@/components/AccountMenu"
+import ActivityDialog from "@/components/ActivityDialog"
 import BulkMoveDialog from "@/components/BulkMoveDialog"
 import CalendarPanel from "@/components/CalendarPanel"
 import ChatPanel from "@/components/ChatPanel"
@@ -32,7 +33,7 @@ const MAX_TRACES = 30
 
 type OpenDialog =
   | { kind: "event"; target: MeetingEvent | EventDraft }
-  | { kind: "insights" | "bulk-move" }
+  | { kind: "insights" | "bulk-move" | "activity" }
 
 function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
@@ -194,7 +195,11 @@ export default function Workspace({ user, onSignedOut }: WorkspaceProps) {
           <Button variant="ghost" size="icon-sm" aria-label={dark ? "Use light theme" : "Use dark theme"} title={dark ? "Light theme" : "Dark theme"} onClick={toggleTheme}>
             {dark ? <Sun /> : <Moon />}
           </Button>
-          <AccountMenu user={user} onSignedOut={onSignedOut} />
+          <AccountMenu
+            user={user}
+            onShowActivity={() => setDialog({ kind: "activity" })}
+            onSignedOut={onSignedOut}
+          />
         </div>
       </header>
 
@@ -261,6 +266,9 @@ export default function Workspace({ user, onSignedOut }: WorkspaceProps) {
       )}
       {dialog?.kind === "bulk-move" && (
         <BulkMoveDialog date={date} onClose={closeDialog} onChanged={refresh} />
+      )}
+      {dialog?.kind === "activity" && (
+        <ActivityDialog userId={user.user_id} onOpenEventId={openEventById} onClose={closeDialog} />
       )}
       {dialog?.kind === "insights" && (
         <InsightsDialog date={date} onOpenEventId={openEventById} onClose={closeDialog} />

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { CalendarSearch, Copy, Star, Trash2, TriangleAlert } from "lucide-react"
+import { CalendarSearch, Copy, History, Star, Trash2, TriangleAlert } from "lucide-react"
 
+import HistoryList from "@/components/HistoryList"
 import ParticipantPicker, { type Person } from "@/components/ParticipantPicker"
 import { Button } from "@/components/ui/button"
 import {
@@ -22,6 +23,7 @@ import {
   deleteEvent,
   duplicateEvent,
   errorMessage,
+  getEventHistory,
   getParticipants,
   removeParticipant,
   respondToInvitation,
@@ -29,6 +31,7 @@ import {
   suggestSlots,
   updateEvent,
   type EventSummary,
+  type HistoryEntry,
   type TimeSpan,
 } from "@/lib/api"
 import { addHours, formatRange, nextFullHour, toDateTimeLocal } from "@/lib/dates"
@@ -223,6 +226,7 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
               {people ? <ParticipantPicker userId={userId} people={people} /> : !error && <p className="text-muted-foreground">Loading…</p>}
             </div>
             <ConflictNotice conflicts={conflicts} />
+            <EventHistory eventId={event.id} userId={userId} isOwner={false} />
             {error && <p role="alert" className="text-destructive">{error}</p>}
             <DialogFooter>
               <Button variant="outline" disabled={busy} onClick={() => respond("DECLINED")}>
@@ -333,6 +337,8 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
               />
             </div>
 
+            {event && <EventHistory eventId={event.id} userId={userId} isOwner />}
+
             {error && <p role="alert" className="text-destructive">{error}</p>}
 
             <DialogFooter>
@@ -378,6 +384,41 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Loaded only when asked for. */
+function EventHistory({ eventId, userId, isOwner }: { eventId: number; userId: number; isOwner: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [entries, setEntries] = useState<HistoryEntry[] | null>(null)
+  const [error, setError] = useState("")
+
+  function toggle() {
+    setOpen(!open)
+    if (open || entries) return
+    setError("")
+    getEventHistory(eventId)
+      .then(setEntries)
+      .catch((err) => setError(errorMessage(err)))
+  }
+
+  return (
+    <section className="space-y-3">
+      <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={toggle}>
+        <History /> {open ? "Hide history" : "Show history"}
+      </Button>
+      {open && (
+        <>
+          {!isOwner && (
+            <p className="text-xs text-muted-foreground">You see changes about your own invitation.</p>
+          )}
+          {error && <p role="alert" className="text-destructive">{error}</p>}
+          {!entries && !error && <p className="text-muted-foreground">Loading…</p>}
+          {entries?.length === 0 && <p className="text-muted-foreground">No changes recorded yet.</p>}
+          {entries && <HistoryList entries={entries} userId={userId} />}
+        </>
+      )}
+    </section>
   )
 }
 

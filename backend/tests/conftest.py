@@ -35,7 +35,7 @@ def people(client, monkeypatch):
     from app.database import pool
 
     with pool.connection() as conn:
-        conn.execute("TRUNCATE Users RESTART IDENTITY CASCADE")
+        conn.execute("TRUNCATE Users, AuditLog RESTART IDENTITY CASCADE")
     from fastapi.testclient import TestClient
 
     from app.main import app

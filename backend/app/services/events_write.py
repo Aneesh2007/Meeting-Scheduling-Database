@@ -27,6 +27,7 @@ def create_event(
         end,
         participant_ids or [],
         commit=True,
+        actor_id=user_id,
     )
 
 
@@ -51,6 +52,7 @@ def update_event(
         start,
         end,
         commit=True,
+        actor_id=user_id,
     )
 
 
@@ -69,12 +71,13 @@ def reschedule_event(
         new_start,
         new_end,
         commit=True,
+        actor_id=user_id,
     )
 
 
 def delete_event(user_id: int, event_id: int) -> dict[str, Any] | None:
     """params: $1 user_id, $2 event_id"""
-    return fetch_one(CATEGORY, "delete_event.sql", user_id, event_id, commit=True)
+    return fetch_one(CATEGORY, "delete_event.sql", user_id, event_id, commit=True, actor_id=user_id)
 
 
 def duplicate_event(
@@ -90,6 +93,7 @@ def duplicate_event(
         source_event_id,
         new_start,
         commit=True,
+        actor_id=user_id,
     )
 
 
@@ -125,4 +129,5 @@ def bulk_move_events(
         range_end,
         shift_interval,
         commit=True,
+        actor_id=user_id,
     )

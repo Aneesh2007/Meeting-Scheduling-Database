@@ -10,7 +10,8 @@ DBMS project: a shared meeting calendar on PostgreSQL, with an assistant that pr
 - Search, stars, duplicate, and shifting many meetings at once with a preview.
 - Insights: hours, busiest days, overlaps, and who you meet most.
 - Assistant: ask about your schedule, or create, move and delete meetings. Nothing changes until you confirm.
-- SQL activity: the query files that ran, their timing, row counts and text.
+- SQL activity: the query files that ran, their timing, row counts and text, and the plan Postgres would use (`EXPLAIN`).
+- History: who changed a meeting, what changed and when, plus an activity list that keeps deleted meetings.
 
 ## Accounts
 
@@ -28,9 +29,21 @@ DBMS project: a shared meeting calendar on PostgreSQL, with an assistant that pr
 - There is no email verification or password reset by email yet.
 - Over HTTPS, set `COOKIE_SECURE=true` in `backend/.env`.
 
+## What the database enforces
+
+`queries/00_schema/004_triggers.sql` puts these rules in Postgres, so they hold for the API, the assistant and `psql` alike:
+
+- **Audit log:** triggers write every change to meetings and guests to `AuditLog`, with the old and new values. The app names the signed-in user with `set_actor()` for each transaction. Changes made elsewhere are logged without a name. Stars are personal and are not logged.
+- **Append-only:** updating or deleting log rows is refused. A database administrator could still remove the trigger or truncate the table.
+- **Moved meetings:** when a meeting's time changes, its guests' answers go back to pending.
+- **Guest list:** the owner of a meeting can't also be its guest.
+- **`updated_at`** is set automatically.
+
+The owner of a meeting sees its whole history. Guests see only changes about their own invitation. Deleting a meeting or a user does not erase their log entries.
+
 ## Setup
 
-You need Python 3.11+, Node 20.19+ and PostgreSQL with [pgvector](https://github.com/pgvector/pgvector) 0.5 or newer. The first `init_db.py` run creates the extension, which may need a superuser.
+You need Python 3.11+, Node 20.19+ and PostgreSQL 14+ (16+ for query plans) with [pgvector](https://github.com/pgvector/pgvector) 0.5 or newer. The first `init_db.py` run creates the extension, which may need a superuser.
 
 1. Create a database, copy `.env.example` to `backend/.env`, and fill it in.
 2. Start the backend:
@@ -55,7 +68,7 @@ You need Python 3.11+, Node 20.19+ and PostgreSQL with [pgvector](https://github
 
 The dev server forwards `/api` to http://127.0.0.1:8000. Set the `BACKEND_URL` environment variable to use another address.
 
-After updating the code, run `python init_db.py` again. It adds missing tables and keeps your data.
+After updating the code, run `python init_db.py` again. It adds missing tables and triggers and keeps your data.
 
 ## Tests
 

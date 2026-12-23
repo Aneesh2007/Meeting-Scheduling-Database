@@ -22,6 +22,7 @@ def add_participants(
         event_id,
         participant_user_ids,
         commit=True,
+        actor_id=user_id,
     )
     return [row["user_id"] for row in rows]
 
@@ -54,6 +55,7 @@ def remove_participant(
         event_id,
         participant_user_id,
         commit=True,
+        actor_id=user_id,
     )
 
 
@@ -72,4 +74,5 @@ def respond_to_invitation(
         event_id,
         status,
         commit=True,
+        actor_id=user_id,
     )

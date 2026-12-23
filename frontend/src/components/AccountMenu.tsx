@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Popover } from "@base-ui/react/popover"
-import { KeyRound, LogOut } from "lucide-react"
+import { History, KeyRound, LogOut } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -71,10 +71,11 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
 
 type AccountMenuProps = {
   user: User
+  onShowActivity: () => void
   onSignedOut: () => void
 }
 
-export default function AccountMenu({ user, onSignedOut }: AccountMenuProps) {
+export default function AccountMenu({ user, onShowActivity, onSignedOut }: AccountMenuProps) {
   const [open, setOpen] = useState(false)
   const [changing, setChanging] = useState(false)
 
@@ -100,6 +101,16 @@ export default function AccountMenu({ user, onSignedOut }: AccountMenuProps) {
                 <Popover.Title className="truncate font-medium">{user.username}</Popover.Title>
                 <p className="truncate text-xs text-muted-foreground">{user.email}</p>
               </div>
+              <Button
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => {
+                  setOpen(false)
+                  onShowActivity()
+                }}
+              >
+                <History /> Activity
+              </Button>
               <Button
                 variant="ghost"
                 className="w-full justify-start"

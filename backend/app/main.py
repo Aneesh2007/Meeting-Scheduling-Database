@@ -13,6 +13,7 @@ from app.api.calendar import router as calendar_router
 from app.api.availability import router as availability_router
 from app.api.analytics import router as analytics_router
 from app.api.chat import router as chat_router
+from app.api.history import router as history_router
 from app.api.queries import QueryTraceMiddleware, router as queries_router
 from app.config import settings
 from app.database import lifespan, pool
@@ -58,6 +59,7 @@ app.include_router(calendar_router, dependencies=signed_in)
 app.include_router(availability_router, dependencies=signed_in)
 app.include_router(analytics_router, dependencies=signed_in)
 app.include_router(chat_router, dependencies=signed_in)
+app.include_router(history_router, dependencies=signed_in)
 app.include_router(queries_router, dependencies=signed_in)
 
 

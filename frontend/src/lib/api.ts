@@ -40,6 +40,25 @@ export type TimeSpan = { start_time: string; end_time: string }
 export type EventSummary = TimeSpan & { event_id: number; title: string }
 export type Invitation = EventSummary & { owner_username: string }
 
+type Change = { old: unknown; new: unknown }
+
+/** One row of the audit log, written by database triggers. */
+export type HistoryEntry = {
+  audit_id: number
+  changed_at: string
+  kind: "EVENT" | "PARTICIPANT"
+  action: "INSERT" | "UPDATE" | "DELETE"
+  event_id: number
+  event_title: string
+  /** null when the change was made outside the app */
+  actor_id: number | null
+  actor_name: string | null
+  subject_id: number | null
+  subject_name: string | null
+  changes: Record<string, Change | undefined>
+  can_open?: boolean
+}
+
 /** One .sql file the backend ran while serving a request. */
 export type TracedQuery = { query: string; ms: number; rows: number }
 export type RequestTrace = {
@@ -363,6 +382,21 @@ export function sendChat(message: string,
       confirm_action_id: confirmActionId,
     },
   })
+}
+
+export function getEventHistory(eventId: number) {
+  return request<HistoryEntry[]>(`/history/events/${eventId}`)
+}
+
+export function getActivity(limit: number, before?: number) {
+  return request<HistoryEntry[]>(`/history?${query({ limit, before })}`)
+}
+
+/** How Postgres would run a query. The query itself is not run. */
+export function getQueryPlan(name: string, preferIndexes: boolean) {
+  return request<{ plan: string[] }>(
+    `/queries/${name}/plan?${query({ prefer_indexes: String(preferIndexes) })}`,
+  )
 }
 
 export function getQuerySql(name: string) {
