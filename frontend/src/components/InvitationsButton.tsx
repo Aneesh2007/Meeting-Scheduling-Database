@@ -9,18 +9,17 @@ import { formatRange } from "@/lib/dates"
 import type { RsvpStatus } from "@/types/meeting"
 
 type InvitationsButtonProps = {
-  userId: number
   invitations: Invitation[]
   onChanged: () => void
 }
 
-export default function InvitationsButton({ userId, invitations, onChanged }: InvitationsButtonProps) {
+export default function InvitationsButton({ invitations, onChanged }: InvitationsButtonProps) {
   const [busyId, setBusyId] = useState<number | null>(null)
 
   async function respond(invitation: Invitation, status: RsvpStatus) {
     setBusyId(invitation.event_id)
     try {
-      await respondToInvitation(userId, invitation.event_id, status)
+      await respondToInvitation(invitation.event_id, status)
       onChanged()
       if (status === "PENDING") return
       toast.add({

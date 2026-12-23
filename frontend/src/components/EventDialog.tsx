@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { CalendarSearch, Copy, Star, Trash2, TriangleAlert } from "lucide-react"
+import { CalendarSearch, Copy, History, Star, Trash2, TriangleAlert } from "lucide-react"
 
+import HistoryList from "@/components/HistoryList"
 import ParticipantPicker, { type Person } from "@/components/ParticipantPicker"
 import { Button } from "@/components/ui/button"
 import {
@@ -22,6 +23,7 @@ import {
   deleteEvent,
   duplicateEvent,
   errorMessage,
+  getEventHistory,
   getParticipants,
   removeParticipant,
   respondToInvitation,
@@ -29,6 +31,7 @@ import {
   suggestSlots,
   updateEvent,
   type EventSummary,
+  type HistoryEntry,
   type TimeSpan,
 } from "@/lib/api"
 import { addHours, formatRange, nextFullHour, toDateTimeLocal } from "@/lib/dates"
@@ -72,7 +75,7 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
   useEffect(() => {
     if (eventId === undefined) return
     let stale = false
-    getParticipants(userId, eventId)
+    getParticipants(eventId)
       .then((rows) => {
         if (stale) return
         const guests = rows.filter((row) => row.role === "PARTICIPANT")
@@ -83,7 +86,7 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
     return () => {
       stale = true
     }
-  }, [userId, eventId])
+  }, [eventId])
 
   useEffect(() => {
     const from = new Date(start)
@@ -91,7 +94,7 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
     if (!(to > from)) return
     let stale = false
     const timer = setTimeout(() => {
-      checkConflicts(userId, from, to, eventId)
+      checkConflicts(from, to, eventId)
         .catch(() => [])
         .then((rows) => !stale && setConflicts(rows))
     }, 250)
@@ -99,7 +102,7 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
       stale = true
       clearTimeout(timer)
     }
-  }, [userId, eventId, start, end])
+  }, [eventId, start, end])
 
   function changeStart(value: string) {
     const moved = new Date(value)
@@ -135,16 +138,16 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
 
     void run(async () => {
       if (!event) {
-        await createEvent(userId, input, ids)
+        await createEvent(input, ids)
         return "Meeting created"
       }
-      const { participants_reset } = await updateEvent(userId, event.id, input)
+      const { participants_reset } = await updateEvent(event.id, input)
       if (people) {
         const before = invited.map((person) => person.user_id)
         const added = ids.filter((id) => !before.includes(id))
         const removed = before.filter((id) => !ids.includes(id))
-        if (added.length > 0) await addParticipants(userId, event.id, added)
-        for (const id of removed) await removeParticipant(userId, event.id, id)
+        if (added.length > 0) await addParticipants(event.id, added)
+        for (const id of removed) await removeParticipant(event.id, id)
       }
       return participants_reset > 0 ? "Saved. Guests were asked to answer again." : "Meeting saved"
     })
@@ -169,7 +172,7 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
     const next = !starred
     setStarredState(next)
     try {
-      await setStarred(userId, event.id, next)
+      await setStarred(event.id, next)
       onChanged()
     } catch (err) {
       setStarredState(!next)
@@ -180,7 +183,7 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
   function respond(status: RsvpStatus) {
     if (!event) return
     void run(async () => {
-      await respondToInvitation(userId, event.id, status)
+      await respondToInvitation(event.id, status)
       return status === "ACCEPTED" ? "Invitation accepted" : "Invitation declined"
     })
   }
@@ -223,6 +226,7 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
               {people ? <ParticipantPicker userId={userId} people={people} /> : !error && <p className="text-muted-foreground">Loading…</p>}
             </div>
             <ConflictNotice conflicts={conflicts} />
+            <EventHistory eventId={event.id} userId={userId} isOwner={false} />
             {error && <p role="alert" className="text-destructive">{error}</p>}
             <DialogFooter>
               <Button variant="outline" disabled={busy} onClick={() => respond("DECLINED")}>
@@ -333,6 +337,8 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
               />
             </div>
 
+            {event && <EventHistory eventId={event.id} userId={userId} isOwner />}
+
             {error && <p role="alert" className="text-destructive">{error}</p>}
 
             <DialogFooter>
@@ -345,7 +351,7 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
                     onClick={() => {
                       if (!confirmingDelete) return setConfirmingDelete(true)
                       void run(async () => {
-                        await deleteEvent(userId, event.id)
+                        await deleteEvent(event.id)
                         return "Meeting deleted"
                       })
                     }}
@@ -361,7 +367,7 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
                       void run(async () => {
                         const moved = start !== toDateTimeLocal(event.start)
                         const copyStart = moved ? startDate : addHours(event.start, 24 * 7)
-                        await duplicateEvent(userId, event.id, copyStart)
+                        await duplicateEvent(event.id, copyStart)
                         return moved ? "Copy created" : "Copied to next week"
                       })
                     }
@@ -378,6 +384,41 @@ export default function EventDialog({ userId, target, onClose, onChanged }: Even
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Loaded only when asked for. */
+function EventHistory({ eventId, userId, isOwner }: { eventId: number; userId: number; isOwner: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [entries, setEntries] = useState<HistoryEntry[] | null>(null)
+  const [error, setError] = useState("")
+
+  function toggle() {
+    setOpen(!open)
+    if (open || entries) return
+    setError("")
+    getEventHistory(eventId)
+      .then(setEntries)
+      .catch((err) => setError(errorMessage(err)))
+  }
+
+  return (
+    <section className="space-y-3">
+      <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={toggle}>
+        <History /> {open ? "Hide history" : "Show history"}
+      </Button>
+      {open && (
+        <>
+          {!isOwner && (
+            <p className="text-xs text-muted-foreground">You see changes about your own invitation.</p>
+          )}
+          {error && <p role="alert" className="text-destructive">{error}</p>}
+          {!entries && !error && <p className="text-muted-foreground">Loading…</p>}
+          {entries?.length === 0 && <p className="text-muted-foreground">No changes recorded yet.</p>}
+          {entries && <HistoryList entries={entries} userId={userId} />}
+        </>
+      )}
+    </section>
   )
 }
 

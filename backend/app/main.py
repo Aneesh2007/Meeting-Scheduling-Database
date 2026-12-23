@@ -1,9 +1,10 @@
 
 import logging
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.auth import current_user, router as auth_router
 from app.api.users import router as users_router
 from app.api.events import router as events_router
 from app.api.participants import router as participants_router
@@ -12,7 +13,9 @@ from app.api.calendar import router as calendar_router
 from app.api.availability import router as availability_router
 from app.api.analytics import router as analytics_router
 from app.api.chat import router as chat_router
+from app.api.history import router as history_router
 from app.api.queries import QueryTraceMiddleware, router as queries_router
+from app.config import settings
 from app.database import lifespan, pool
 from app.errors import register_error_handlers
 from app.services.chatbot import configure_utility_adapters
@@ -31,25 +34,33 @@ app = FastAPI(
 register_error_handlers(app)
 app.add_middleware(QueryTraceMiddleware)
 
-# CORS for the frontend dev server. Vite picks another port when 5173 is busy.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-Query-Trace"],
-)
+# The frontend reaches the API through its own origin (Vite proxies /api), so CORS stays off
+# unless a separately hosted frontend is listed in CORS_ORIGINS.
+if settings.CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Query-Trace"],
+    )
 
 # Register API routes.
-app.include_router(users_router)
-app.include_router(events_router)
-app.include_router(participants_router)
-app.include_router(invitations_router)
-app.include_router(calendar_router)
-app.include_router(availability_router)
-app.include_router(analytics_router)
-app.include_router(chat_router)
-app.include_router(queries_router)
+app.include_router(auth_router)
+
+# Everything below needs a signed-in user, even routes that don't use the ID themselves.
+signed_in = [Depends(current_user)]
+app.include_router(users_router, dependencies=signed_in)
+app.include_router(events_router, dependencies=signed_in)
+app.include_router(participants_router, dependencies=signed_in)
+app.include_router(invitations_router, dependencies=signed_in)
+app.include_router(calendar_router, dependencies=signed_in)
+app.include_router(availability_router, dependencies=signed_in)
+app.include_router(analytics_router, dependencies=signed_in)
+app.include_router(chat_router, dependencies=signed_in)
+app.include_router(history_router, dependencies=signed_in)
+app.include_router(queries_router, dependencies=signed_in)
 
 
 @app.get("/health")

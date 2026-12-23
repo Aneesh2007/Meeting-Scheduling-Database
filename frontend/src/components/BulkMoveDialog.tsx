@@ -20,13 +20,12 @@ const unitMinutes = { minutes: 1, hours: 60, days: 1440 }
 type Unit = keyof typeof unitMinutes
 
 type BulkMoveDialogProps = {
-  userId: number
   date: Date
   onClose: () => void
   onChanged: () => void
 }
 
-export default function BulkMoveDialog({ userId, date, onClose, onChanged }: BulkMoveDialogProps) {
+export default function BulkMoveDialog({ date, onClose, onChanged }: BulkMoveDialogProps) {
   const [from, setFrom] = useState(moment(date).format("YYYY-MM-DD"))
   const [to, setTo] = useState(moment(date).format("YYYY-MM-DD"))
   const [amount, setAmount] = useState("1")
@@ -55,9 +54,9 @@ export default function BulkMoveDialog({ userId, date, onClose, onChanged }: Bul
     setError("")
     try {
       if (!preview) {
-        setPreview(await previewBulkMove(userId, move))
+        setPreview(await previewBulkMove(move))
       } else {
-        const { events_moved } = await bulkMove(userId, move)
+        const { events_moved } = await bulkMove(move)
         toast.add({ type: "success", title: `Moved ${events_moved} meeting${events_moved === 1 ? "" : "s"}` })
         onChanged()
         onClose()

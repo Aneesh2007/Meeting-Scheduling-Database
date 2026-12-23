@@ -16,7 +16,6 @@ const views: View[] = ["month", "week", "day", "agenda"]
 const scrollToTime = new Date(1970, 0, 1, 8)
 
 type CalendarPanelProps = {
-  userId: number
   events: MeetingEvent[]
   loading: boolean
   date: Date
@@ -48,7 +47,7 @@ function eventProps(event: MeetingEvent) {
   return { className: event.end < new Date() ? `${kind} event-past` : kind }
 }
 
-function EventSearch({ userId, onOpen }: { userId: number; onOpen: (event: EventSummary) => void }) {
+function EventSearch({ onOpen }: { onOpen: (event: EventSummary) => void }) {
   const [text, setText] = useState("")
   const [results, setResults] = useState<EventSummary[] | null>(null)
   const term = text.trim()
@@ -57,7 +56,7 @@ function EventSearch({ userId, onOpen }: { userId: number; onOpen: (event: Event
     if (!term) return
     let stale = false
     const timer = setTimeout(() => {
-      searchEvents(userId, term)
+      searchEvents(term)
         .catch(() => [])
         .then((rows) => !stale && setResults(rows))
     }, 250)
@@ -65,7 +64,7 @@ function EventSearch({ userId, onOpen }: { userId: number; onOpen: (event: Event
       stale = true
       clearTimeout(timer)
     }
-  }, [userId, term])
+  }, [term])
 
   function close() {
     setText("")
@@ -113,7 +112,6 @@ function EventSearch({ userId, onOpen }: { userId: number; onOpen: (event: Event
 }
 
 export default function CalendarPanel({
-  userId,
   events,
   loading,
   date,
@@ -143,8 +141,6 @@ export default function CalendarPanel({
     >
       <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
         <EventSearch
-          key={userId}
-          userId={userId}
           onOpen={(row) => {
             onDateChange(new Date(row.start_time))
             onOpenEventId(row.event_id)

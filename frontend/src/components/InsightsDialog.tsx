@@ -14,7 +14,6 @@ import { errorMessage, getInsights, type Insights } from "@/lib/api"
 type Period = "week" | "month"
 
 type InsightsDialogProps = {
-  userId: number
   date: Date
   onOpenEventId: (eventId: number) => void
   onClose: () => void
@@ -63,7 +62,7 @@ function Stat({ label, value }: { label: string; value: number | string }) {
   )
 }
 
-export default function InsightsDialog({ userId, date, onOpenEventId, onClose }: InsightsDialogProps) {
+export default function InsightsDialog({ date, onOpenEventId, onClose }: InsightsDialogProps) {
   const [period, setPeriod] = useState<Period>("week")
   const [data, setData] = useState<Insights | null>(null)
   const [error, setError] = useState("")
@@ -75,7 +74,7 @@ export default function InsightsDialog({ userId, date, onOpenEventId, onClose }:
 
   useEffect(() => {
     let stale = false
-    getInsights(userId, new Date(startMs), new Date(endMs))
+    getInsights(new Date(startMs), new Date(endMs))
       .then((result) => {
         if (stale) return
         setData(result)
@@ -85,7 +84,7 @@ export default function InsightsDialog({ userId, date, onOpenEventId, onClose }:
     return () => {
       stale = true
     }
-  }, [userId, startMs, endMs])
+  }, [startMs, endMs])
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>

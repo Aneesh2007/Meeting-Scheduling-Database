@@ -48,9 +48,6 @@ class ChatTurn(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    # For a real deployment, replace this field with the authenticated principal from
-    # your auth/session dependency. Do not trust a user_id supplied by a public client.
-    user_id: int = Field(gt=0)
     message: str = Field(min_length=1, max_length=4000)
     history: list[ChatTurn] = Field(default_factory=list, max_length=30)
     timezone: str = Field(default="UTC", min_length=1, max_length=80)
@@ -389,11 +386,9 @@ async def _execute_confirmed(user_id: int, action_id: str) -> dict[str, Any]:
 
 
 async def _answer(
-    client: AsyncOpenAI, plan: LLMPlan, request: ChatRequest, zone: ZoneInfo, events: list[dict[str, Any]]
+    client: AsyncOpenAI, user_id: int, plan: LLMPlan, request: ChatRequest, zone: ZoneInfo, events: list[dict[str, Any]]
 ) -> tuple[str, list[dict[str, Any]]]:
     """Reply for read-only intents. Facts come from the database, not from the model."""
-    user_id = request.user_id
-
     if plan.intent == "search_events":
         rows = await _search_events(client, user_id, plan.search_query or request.message)
         return ("Here's what I found:\n" + event_lines(rows, zone) if rows else "I found no matching meetings."), rows
@@ -441,11 +436,11 @@ def _response(
     }
 
 
-async def chat(*, request: ChatRequest) -> dict[str, Any]:
+async def chat(*, user_id: int, request: ChatRequest) -> dict[str, Any]:
     zone = ZoneInfo(request.timezone)
 
     if request.confirm_action_id:
-        result = await _execute_confirmed(request.user_id, request.confirm_action_id)
+        result = await _execute_confirmed(user_id, request.confirm_action_id)
         done = {"create_event": "created", "update_event": "updated", "delete_event": "deleted"}[result["action"]]
         event = result["result"]
         return _response(
@@ -458,23 +453,23 @@ async def chat(*, request: ChatRequest) -> dict[str, Any]:
 
     client = get_llm_client()
     if client is None:
-        reply, rows = await run_in_threadpool(chatbot_basic.reply, request.user_id, request.message, zone)
+        reply, rows = await run_in_threadpool(chatbot_basic.reply, user_id, request.message, zone)
         return _response(reply, sources=rows)
 
     try:
-        events = await _gather_events(client, request.user_id, request.message)
+        events = await _gather_events(client, user_id, request.message)
         plan = await _make_plan(client, request, zone, events)
 
         if plan.intent == "clarify":
             raise NeedsClarification(plan.clarification_question or plan.answer or "Could you tell me a bit more?")
 
         if plan.action:
-            proposal = await run_in_threadpool(_propose, plan, request.user_id, zone, events)
+            proposal = await run_in_threadpool(_propose, plan, user_id, zone, events)
             return _response(
-                "Please confirm this change.", pending=_store_proposal(request.user_id, proposal)
+                "Please confirm this change.", pending=_store_proposal(user_id, proposal)
             )
 
-        reply, sources = await _answer(client, plan, request, zone, events)
+        reply, sources = await _answer(client, user_id, plan, request, zone, events)
     except NeedsClarification as question:
         return _response(str(question))
 

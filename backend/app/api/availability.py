@@ -4,9 +4,10 @@ from datetime import timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime
 
+from app.api.auth import current_user_id
 from app.services import availability
 
 router = APIRouter(prefix="/availability", tags=["Availability"])
@@ -27,7 +28,7 @@ def _parse_user_ids(raw: str) -> list[int]:
 def check_conflicts(
     start: AwareDatetime,
     end: AwareDatetime,
-    user_id: int = Query(..., gt=0),
+    user_id: int = Depends(current_user_id),
     exclude_event_id: Optional[int] = None,
 ):
     """Events overlapping [start, end) for a user."""
@@ -43,7 +44,7 @@ def check_conflicts(
 def is_free(
     start: AwareDatetime,
     end: AwareDatetime,
-    user_id: int = Query(..., gt=0),
+    user_id: int = Depends(current_user_id),
 ):
     return {"is_free": availability.is_free(user_id=user_id, start=start, end=end)}
 
