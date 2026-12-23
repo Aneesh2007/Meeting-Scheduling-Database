@@ -30,12 +30,31 @@ def client():
 
 
 @pytest.fixture
-def people(client):
-    """Three users on an empty calendar: ana (1), ben (2), cy (3)."""
+def people(client, monkeypatch):
+    """Three signed-up users on an empty calendar: ana (1), ben (2), cy (3)."""
     from app.database import pool
 
     with pool.connection() as conn:
         conn.execute("TRUNCATE Users RESTART IDENTITY CASCADE")
-    for name in ("ana", "ben", "cy"):
-        assert client.post("/users/", json={"username": name, "email": f"{name}@example.com"}).status_code == 201
-    return {"ana": 1, "ben": 2, "cy": 3}
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.services import auth
+
+    monkeypatch.setattr(auth, "_N", 2)  # real hashing cost would dominate the run time
+    monkeypatch.setattr(auth, "login_throttle", auth.LoginThrottle())
+    browsers = {}
+    for user_id, name in enumerate(("ana", "ben", "cy"), start=1):
+        browser = TestClient(app, raise_server_exceptions=False)  # its own cookie jar
+        response = browser.post("/auth/signup", json={
+            "username": name, "email": f"{name}@example.com", "password": f"{name}-password"})
+        assert response.status_code == 201, response.text
+        assert response.json()["user_id"] == user_id
+        browsers[user_id] = browser
+    return browsers
+
+
+@pytest.fixture
+def as_user(people):
+    """as_user(1) is ana's signed-in browser."""
+    return people.__getitem__

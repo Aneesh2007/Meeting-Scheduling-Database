@@ -14,7 +14,7 @@ _RESPONSES: list[tuple[type[Exception], int, str]] = [
     (pg.UniqueViolation, 409, "That name or email is already in use."),
     (pg.ForeignKeyViolation, 404, "User or event not found."),
     (pg.DataError, 422, "One of the values is invalid."),
-    (pg.UndefinedTable, 503, "The database has no tables yet. Run: python init_db.py --demo"),
+    (pg.UndefinedTable, 503, "The database tables are missing or out of date. Run: python init_db.py"),
     (PoolTimeout, 503, "Cannot reach the database. Check that Postgres is running and the DB settings in .env."),
     (pg.OperationalError, 503, "The database connection failed. Please try again."),
 ]

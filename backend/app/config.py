@@ -10,6 +10,10 @@ class Settings:
     DB_USER: str = os.getenv("DB_USER", "meetingwise")
     DB_PASSWORD: str = os.getenv("DB_PASSWORD", "meetingwise")
 
+    # Set COOKIE_SECURE=true when the site is served over HTTPS.
+    COOKIE_SECURE: bool = os.getenv("COOKIE_SECURE", "").lower() == "true"
+    CORS_ORIGINS: list[str] = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+
     @property
     def DATABASE_URL(self) -> str:
         # A full connection string (hosted Postgres) wins over the DB_* parts.

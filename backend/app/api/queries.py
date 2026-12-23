@@ -26,8 +26,10 @@ class QueryTraceMiddleware:
         query_trace.set(trace)
 
         async def send_with_trace(message):
-            if message["type"] == "http.response.start" and trace:
-                MutableHeaders(scope=message)["X-Query-Trace"] = json.dumps(trace[-MAX_TRACED:])
+            # Never show auth queries: a sign-in's row count would reveal whether an email has an account.
+            shown = [entry for entry in trace if not entry["query"].startswith("09_auth/")]
+            if message["type"] == "http.response.start" and shown:
+                MutableHeaders(scope=message)["X-Query-Trace"] = json.dumps(shown[-MAX_TRACED:])
             await send(message)
 
         await self.app(scope, receive, send_with_trace)

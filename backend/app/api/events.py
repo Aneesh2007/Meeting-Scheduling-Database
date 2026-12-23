@@ -2,9 +2,10 @@
 
 from datetime import timedelta
 from typing import Annotated, Optional
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
+from app.api.auth import current_user_id
 from app.services import events_read, events_write
 
 router = APIRouter(prefix="/events", tags=["Events"])
@@ -44,7 +45,7 @@ class BulkMoveRequest(BaseModel):
 
 @router.get("")
 def list_events(
-    user_id: int = Query(..., gt=0),
+    user_id: int = Depends(current_user_id),
     range_start: Optional[AwareDatetime] = None,
     range_end: Optional[AwareDatetime] = None,
     limit: int = Query(100, ge=1, le=500),
@@ -61,7 +62,7 @@ def list_events(
 @router.get("/search")
 def search_events(
     q: str = Query(..., min_length=1, max_length=100),
-    user_id: int = Query(..., gt=0),
+    user_id: int = Depends(current_user_id),
     limit: int = Query(20, ge=1, le=100),
 ):
     """Keyword search over the titles and descriptions of the user's events."""
@@ -69,7 +70,7 @@ def search_events(
 
 
 @router.post("/bulk-move/preview")
-def preview_bulk_move(payload: BulkMoveRequest, user_id: int = Query(..., gt=0)):
+def preview_bulk_move(payload: BulkMoveRequest, user_id: int = Depends(current_user_id)):
     """What a bulk move would change. Nothing is written."""
     return events_write.preview_bulk_move_events(
         user_id=user_id,
@@ -80,7 +81,7 @@ def preview_bulk_move(payload: BulkMoveRequest, user_id: int = Query(..., gt=0))
 
 
 @router.post("/bulk-move")
-def bulk_move(payload: BulkMoveRequest, user_id: int = Query(..., gt=0)):
+def bulk_move(payload: BulkMoveRequest, user_id: int = Depends(current_user_id)):
     """Shift every event the user owns that starts in the range."""
     return events_write.bulk_move_events(
         user_id=user_id,
@@ -91,7 +92,7 @@ def bulk_move(payload: BulkMoveRequest, user_id: int = Query(..., gt=0)):
 
 
 @router.get("/{event_id}")
-def get_event(event_id: int, user_id: int = Query(..., gt=0)):
+def get_event(event_id: int, user_id: int = Depends(current_user_id)):
     event = events_read.get_event(user_id=user_id, event_id=event_id)
 
     if event is None:
@@ -101,7 +102,7 @@ def get_event(event_id: int, user_id: int = Query(..., gt=0)):
 
 
 @router.post("")
-def create_event(payload: EventCreate, user_id: int = Query(..., gt=0)):
+def create_event(payload: EventCreate, user_id: int = Depends(current_user_id)):
     result = events_write.create_event(
         user_id=user_id,
         title=payload.title,
@@ -121,7 +122,7 @@ def create_event(payload: EventCreate, user_id: int = Query(..., gt=0)):
 def update_event(
     event_id: int,
     payload: EventUpdate,
-    user_id: int = Query(..., gt=0),
+    user_id: int = Depends(current_user_id),
 ):
     result = events_write.update_event(
         user_id=user_id,
@@ -139,7 +140,7 @@ def update_event(
 
 
 @router.delete("/{event_id}")
-def delete_event(event_id: int, user_id: int = Query(..., gt=0)):
+def delete_event(event_id: int, user_id: int = Depends(current_user_id)):
     result = events_write.delete_event(user_id=user_id, event_id=event_id)
 
     if result is None:
@@ -152,7 +153,7 @@ def delete_event(event_id: int, user_id: int = Query(..., gt=0)):
 def reschedule_event(
     event_id: int,
     payload: RescheduleRequest,
-    user_id: int = Query(..., gt=0),
+    user_id: int = Depends(current_user_id),
 ):
     result = events_write.reschedule_event(
         user_id=user_id,
@@ -171,7 +172,7 @@ def reschedule_event(
 def duplicate_event(
     event_id: int,
     payload: DuplicateRequest,
-    user_id: int = Query(..., gt=0),
+    user_id: int = Depends(current_user_id),
 ):
     result = events_write.duplicate_event(
         user_id=user_id,

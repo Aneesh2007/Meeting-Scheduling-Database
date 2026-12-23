@@ -1,9 +1,10 @@
 """Participant / RSVP endpoints."""
 
 from typing import Any, Literal
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from app.api.auth import current_user_id
 from app.services import participants
 
 router = APIRouter(prefix="/events", tags=["Participants"])
@@ -20,7 +21,7 @@ class RespondInvitationRequest(BaseModel):
 
 
 @router.get("/{event_id}/participants")
-def get_participants(event_id: int, user_id: int = Query(..., gt=0)):
+def get_participants(event_id: int, user_id: int = Depends(current_user_id)):
     return participants.get_participants(user_id=user_id, event_id=event_id)
 
 
@@ -28,7 +29,7 @@ def get_participants(event_id: int, user_id: int = Query(..., gt=0)):
 def add_participants(
     event_id: int,
     payload: AddParticipantsRequest,
-    user_id: int = Query(..., gt=0),
+    user_id: int = Depends(current_user_id),
 ):
     added = participants.add_participants(
         user_id=user_id,
@@ -42,7 +43,7 @@ def add_participants(
 def remove_participant(
     event_id: int,
     participant_user_id: int,
-    user_id: int = Query(..., gt=0),
+    user_id: int = Depends(current_user_id),
 ):
     result = participants.remove_participant(
         user_id=user_id,
@@ -60,7 +61,7 @@ def remove_participant(
 def respond_to_invitation(
     event_id: int,
     payload: RespondInvitationRequest,
-    user_id: int = Query(..., gt=0),
+    user_id: int = Depends(current_user_id),
 ):
     result = participants.respond_to_invitation(
         user_id=user_id,

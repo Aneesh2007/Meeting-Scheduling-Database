@@ -64,3 +64,15 @@ CREATE INDEX IF NOT EXISTS idx_participants_user_status ON EventParticipants (us
 CREATE INDEX IF NOT EXISTS idx_usercalendar_user        ON UserCalendar (user_id);
 CREATE INDEX IF NOT EXISTS idx_event_embeddings_hnsw
     ON EventEmbeddings USING hnsw (vector_data vector_cosine_ops);
+
+-- One row per signed-in browser. Only a SHA-256 of the cookie token is kept,
+-- so a leaked database copy cannot be used to sign in.
+CREATE TABLE IF NOT EXISTS Sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INT NOT NULL
+        REFERENCES Users(user_id)
+        ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON Sessions (user_id);

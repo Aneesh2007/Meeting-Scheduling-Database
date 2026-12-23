@@ -28,7 +28,6 @@ type ChatMessage = {
 }
 
 type ChatPanelProps = {
-  userId: number
   onActionCompleted: () => void
 }
 
@@ -40,8 +39,7 @@ const suggestions = [
 const HISTORY_LENGTH = 10
 const MAX_MESSAGE = 4000
 
-/** Mount with key={userId} so one person's chat never carries over to another. */
-export default function ChatPanel({ userId, onActionCompleted }: ChatPanelProps) {
+export default function ChatPanel({ onActionCompleted }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState("")
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
@@ -62,7 +60,7 @@ export default function ChatPanel({ userId, onActionCompleted }: ChatPanelProps)
     setPendingAction(null)
     setThinking(true)
     try {
-      const response = await sendChat(userId, text, history)
+      const response = await sendChat(text, history)
       append("assistant", response.reply)
       setPendingAction(response.pending_action)
     } catch (error) {
@@ -78,7 +76,7 @@ export default function ChatPanel({ userId, onActionCompleted }: ChatPanelProps)
     setPendingAction(null)
     setThinking(true)
     try {
-      append("assistant", (await sendChat(userId, "Confirm", [], id)).reply)
+      append("assistant", (await sendChat("Confirm", [], id)).reply)
       onActionCompleted()
     } catch (error) {
       append("assistant", errorMessage(error), true)

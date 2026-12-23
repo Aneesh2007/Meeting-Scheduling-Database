@@ -28,6 +28,6 @@ def find_user(query: str, limit: int = 10) -> list[dict[str, Any]]:
     return fetch_all(CATEGORY, "find_user.sql", query, limit)
 
 
-def create_user(username: str, email: str, timezone: str = "UTC") -> dict[str, Any] | None:
-    """params: $1 username, $2 email, $3 IANA timezone"""
-    return fetch_one(CATEGORY, "create_user.sql", username, email, timezone, commit=True)
+def create_user(username: str, email: str, password_hash: str, timezone: str) -> dict[str, Any] | None:
+    """params: $1 username, $2 email, $3 password hash, $4 IANA timezone"""
+    return fetch_one(CATEGORY, "create_user.sql", username, email, password_hash, timezone, commit=True)
